@@ -30,6 +30,55 @@ const isValidName = (value = "") => /^[A-Za-z\s]+$/.test(String(value).trim());
 const isValidEmail = (value = "") =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value).trim());
 
+const isPdfDocument = (value = "") =>
+  String(value || "").toLowerCase().startsWith("data:application/pdf");
+
+const createObjectUrlFromDataUrl = (dataUrl = "") => {
+  const parts = String(dataUrl || "").split(",");
+  if (parts.length < 2) return "";
+
+  const mimeMatch = parts[0].match(/data:(.*?);base64/);
+  const mimeType = mimeMatch?.[1] || "application/octet-stream";
+  const binary = window.atob(parts[1]);
+  const bytes = new Uint8Array(binary.length);
+
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+
+  return window.URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+};
+
+const EyeIcon = () => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    className="h-5 w-5"
+  >
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+const EyeOffIcon = () => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    className="h-5 w-5"
+  >
+    <path d="M3 3l18 18" />
+    <path d="M10.58 10.58A2 2 0 0013.4 13.4" />
+    <path d="M9.88 5.09A9.77 9.77 0 0112 5c6.5 0 10 7 10 7a13.2 13.2 0 01-4.04 4.88" />
+    <path d="M6.61 6.61A13.2 13.2 0 002 12s3.5 7 10 7c1.53 0 2.98-.39 4.25-1.07" />
+  </svg>
+);
+
 function App() {
   const skillOptions = [
     "JavaScript",
@@ -116,6 +165,13 @@ function App() {
     adminLogin: false,
     studentRegister: false,
     companyRegister: false
+  });
+  const [documentViewer, setDocumentViewer] = useState({
+    open: false,
+    src: "",
+    viewSrc: "",
+    title: "",
+    type: "pdf"
   });
 
   const sidebarLinks = [
@@ -393,6 +449,7 @@ function App() {
     setAssistantError("");
     setAssistantPanelOpen(false);
     setAssistantConversation([]);
+    setDocumentViewer({ open: false, src: "", viewSrc: "", title: "", type: "pdf" });
   };
 
   const toggleSkillSelection = (currentSkills, skill) =>
@@ -425,6 +482,31 @@ function App() {
     const reader = new FileReader();
     reader.onload = () => onLoad(reader.result);
     reader.readAsDataURL(file);
+  };
+
+  const openDocumentViewer = (src, title) => {
+    if (!src) return;
+
+    const pdfType = isPdfDocument(src);
+    const viewSrc = pdfType ? createObjectUrlFromDataUrl(src) : src;
+
+    setDocumentViewer({
+      open: true,
+      src,
+      viewSrc,
+      title,
+      type: pdfType ? "pdf" : "image"
+    });
+  };
+
+  const closeDocumentViewer = () => {
+    setDocumentViewer((prev) => {
+      if (prev.type === "pdf" && prev.viewSrc) {
+        window.URL.revokeObjectURL(prev.viewSrc);
+      }
+
+      return { open: false, src: "", viewSrc: "", title: "", type: "pdf" };
+    });
   };
 
   const handleAvatarChange = (event) => {
@@ -941,33 +1023,7 @@ function App() {
                       aria-label={passwordVisibility.studentLogin ? "Hide password" : "Show password"}
                       className="absolute inset-y-0 right-3 text-slate-500 transition hover:text-brand-600"
                     >
-                      {passwordVisibility.studentLogin ? (
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          className="h-5 w-5"
-                        >
-                          <path d="M3 3l18 18" />
-                          <path d="M10.58 10.58a2 2 0 102.83 2.83" />
-                          <path d="M9.88 5.09A9.77 9.77 0 0112 4c5 0 9.27 3.11 11 8- .06.2-.06.4 0 .6a11.8 11.8 0 01-4.04 5.19" />
-                          <path d="M6.61 6.61A11.79 11.79 0 001 12c1.73 4.89 6 8 11 8 1.73 0 3.37-.37 4.84-1.03" />
-                        </svg>
-                      ) : (
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          className="h-5 w-5"
-                        >
-                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                          <circle cx="12" cy="12" r="3" />
-                        </svg>
-                      )}
+                      {passwordVisibility.studentLogin ? <EyeOffIcon /> : <EyeIcon />}
                     </button>
                   </div>
                 </label>
@@ -1033,33 +1089,7 @@ function App() {
                       aria-label={passwordVisibility.companyLogin ? "Hide password" : "Show password"}
                       className="absolute inset-y-0 right-3 text-slate-500 transition hover:text-brand-600"
                     >
-                      {passwordVisibility.companyLogin ? (
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          className="h-5 w-5"
-                        >
-                          <path d="M3 3l18 18" />
-                          <path d="M10.58 10.58a2 2 0 102.83 2.83" />
-                          <path d="M9.88 5.09A9.77 9.77 0 0112 4c5 0 9.27 3.11 11 8- .06.2-.06.4 0 .6a11.8 11.8 0 01-4.04 5.19" />
-                          <path d="M6.61 6.61A11.79 11.79 0 001 12c1.73 4.89 6 8 11 8 1.73 0 3.37-.37 4.84-1.03" />
-                        </svg>
-                      ) : (
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          className="h-5 w-5"
-                        >
-                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                          <circle cx="12" cy="12" r="3" />
-                        </svg>
-                      )}
+                      {passwordVisibility.companyLogin ? <EyeOffIcon /> : <EyeIcon />}
                     </button>
                   </div>
                 </label>
@@ -1125,33 +1155,7 @@ function App() {
                       aria-label={passwordVisibility.adminLogin ? "Hide password" : "Show password"}
                       className="absolute inset-y-0 right-3 text-slate-500 transition hover:text-brand-600"
                     >
-                      {passwordVisibility.adminLogin ? (
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          className="h-5 w-5"
-                        >
-                          <path d="M3 3l18 18" />
-                          <path d="M10.58 10.58a2 2 0 102.83 2.83" />
-                          <path d="M9.88 5.09A9.77 9.77 0 0112 4c5 0 9.27 3.11 11 8- .06.2-.06.4 0 .6a11.8 11.8 0 01-4.04 5.19" />
-                          <path d="M6.61 6.61A11.79 11.79 0 001 12c1.73 4.89 6 8 11 8 1.73 0 3.37-.37 4.84-1.03" />
-                        </svg>
-                      ) : (
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          className="h-5 w-5"
-                        >
-                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                          <circle cx="12" cy="12" r="3" />
-                        </svg>
-                      )}
+                      {passwordVisibility.adminLogin ? <EyeOffIcon /> : <EyeIcon />}
                     </button>
                   </div>
                 </label>
@@ -1271,33 +1275,7 @@ function App() {
                       aria-label={passwordVisibility.studentRegister ? "Hide password" : "Show password"}
                       className="absolute inset-y-0 right-3 text-slate-500 transition hover:text-brand-600"
                     >
-                      {passwordVisibility.studentRegister ? (
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          className="h-5 w-5"
-                        >
-                          <path d="M3 3l18 18" />
-                          <path d="M10.58 10.58a2 2 0 102.83 2.83" />
-                          <path d="M9.88 5.09A9.77 9.77 0 0112 4c5 0 9.27 3.11 11 8- .06.2-.06.4 0 .6a11.8 11.8 0 01-4.04 5.19" />
-                          <path d="M6.61 6.61A11.79 11.79 0 001 12c1.73 4.89 6 8 11 8 1.73 0 3.37-.37 4.84-1.03" />
-                        </svg>
-                      ) : (
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          className="h-5 w-5"
-                        >
-                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                          <circle cx="12" cy="12" r="3" />
-                        </svg>
-                      )}
+                      {passwordVisibility.studentRegister ? <EyeOffIcon /> : <EyeIcon />}
                     </button>
                   </div>
                 </label>
@@ -1547,33 +1525,7 @@ function App() {
                       aria-label={passwordVisibility.companyRegister ? "Hide password" : "Show password"}
                       className="absolute inset-y-0 right-3 text-slate-500 transition hover:text-brand-600"
                     >
-                      {passwordVisibility.companyRegister ? (
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          className="h-5 w-5"
-                        >
-                          <path d="M3 3l18 18" />
-                          <path d="M10.58 10.58a2 2 0 102.83 2.83" />
-                          <path d="M9.88 5.09A9.77 9.77 0 0112 4c5 0 9.27 3.11 11 8- .06.2-.06.4 0 .6a11.8 11.8 0 01-4.04 5.19" />
-                          <path d="M6.61 6.61A11.79 11.79 0 001 12c1.73 4.89 6 8 11 8 1.73 0 3.37-.37 4.84-1.03" />
-                        </svg>
-                      ) : (
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          className="h-5 w-5"
-                        >
-                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                          <circle cx="12" cy="12" r="3" />
-                        </svg>
-                      )}
+                      {passwordVisibility.companyRegister ? <EyeOffIcon /> : <EyeIcon />}
                     </button>
                   </div>
                 </label>
@@ -2027,24 +1979,32 @@ function App() {
                           </div>
                           <div className="mt-2 flex flex-wrap gap-2 text-xs font-semibold text-brand-600">
                             {student.gpaDocumentDataUrl && (
-                              <a
-                                href={student.gpaDocumentDataUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="rounded-full border border-brand-100 bg-brand-50 px-2 py-1"
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openDocumentViewer(
+                                    student.gpaDocumentDataUrl,
+                                    `${student.name} GPA Document`
+                                  )
+                                }
+                                className="rounded-full border border-brand-100 bg-brand-50 px-2 py-1 transition hover:border-brand-200 hover:bg-brand-100"
                               >
                                 GPA Document
-                              </a>
+                              </button>
                             )}
                             {student.projectDocumentDataUrl && (
-                              <a
-                                href={student.projectDocumentDataUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="rounded-full border border-brand-100 bg-brand-50 px-2 py-1"
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openDocumentViewer(
+                                    student.projectDocumentDataUrl,
+                                    `${student.name} Project Document`
+                                  )
+                                }
+                                className="rounded-full border border-brand-100 bg-brand-50 px-2 py-1 transition hover:border-brand-200 hover:bg-brand-100"
                               >
                                 Project Document
-                              </a>
+                              </button>
                             )}
                           </div>
                         </div>
@@ -2499,24 +2459,29 @@ function App() {
                     {user.role === "student" && (
                       <div className="mt-4 space-y-2 text-xs font-semibold text-brand-600">
                         {user.gpaDocumentDataUrl && (
-                          <a
-                            href={user.gpaDocumentDataUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex rounded-full border border-brand-100 bg-white px-2 py-1"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDocumentViewer(user.gpaDocumentDataUrl, "My GPA Document")
+                            }
+                            className="inline-flex rounded-full border border-brand-100 bg-white px-2 py-1 transition hover:border-brand-200 hover:bg-brand-50"
                           >
                             GPA Document
-                          </a>
+                          </button>
                         )}
                         {user.projectDocumentDataUrl && (
-                          <a
-                            href={user.projectDocumentDataUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex rounded-full border border-brand-100 bg-white px-2 py-1"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDocumentViewer(
+                                user.projectDocumentDataUrl,
+                                "My Project Document"
+                              )
+                            }
+                            className="inline-flex rounded-full border border-brand-100 bg-white px-2 py-1 transition hover:border-brand-200 hover:bg-brand-50"
                           >
                             Project Document
-                          </a>
+                          </button>
                         )}
                         {!user.gpaDocumentDataUrl && !user.projectDocumentDataUrl && (
                           <span className="text-slate-400">No documents uploaded.</span>
@@ -2752,24 +2717,32 @@ function App() {
                   </ul>
                   <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold text-brand-600">
                     {matchData.student.gpaDocumentDataUrl && (
-                      <a
-                        href={matchData.student.gpaDocumentDataUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-full border border-brand-100 bg-brand-50 px-2 py-1"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openDocumentViewer(
+                            matchData.student.gpaDocumentDataUrl,
+                            `${matchData.student.name} GPA Document`
+                          )
+                        }
+                        className="rounded-full border border-brand-100 bg-brand-50 px-2 py-1 transition hover:border-brand-200 hover:bg-brand-100"
                       >
                         GPA Document
-                      </a>
+                      </button>
                     )}
                     {matchData.student.projectDocumentDataUrl && (
-                      <a
-                        href={matchData.student.projectDocumentDataUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-full border border-brand-100 bg-brand-50 px-2 py-1"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openDocumentViewer(
+                            matchData.student.projectDocumentDataUrl,
+                            `${matchData.student.name} Project Document`
+                          )
+                        }
+                        className="rounded-full border border-brand-100 bg-brand-50 px-2 py-1 transition hover:border-brand-200 hover:bg-brand-100"
                       >
                         Project Document
-                      </a>
+                      </button>
                     )}
                   </div>
                 </div>
@@ -3195,6 +3168,74 @@ function App() {
               <span className="absolute inset-0 rounded-full bg-white/15 opacity-0 transition group-hover:opacity-100" />
               <span className="relative z-10">AI</span>
             </button>
+          </div>
+        )}
+
+        {documentViewer.open && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
+            <button
+              type="button"
+              aria-label="Close document viewer overlay"
+              className="absolute inset-0"
+              onClick={closeDocumentViewer}
+            />
+
+            <div className="relative flex h-[min(90vh,52rem)] w-[min(96vw,70rem)] flex-col overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-900 px-5 py-4 text-white">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.25em] text-brand-200">
+                    Document Viewer
+                  </p>
+                  <h3 className="mt-1 text-base font-semibold">
+                    {documentViewer.title || "Uploaded Document"}
+                  </h3>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <a
+                    href={documentViewer.src}
+                    download
+                    className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20"
+                  >
+                    Download
+                  </a>
+                  <button
+                    type="button"
+                    onClick={closeDocumentViewer}
+                    className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+
+              <div className="min-h-0 flex-1 bg-slate-100 p-3">
+                <div className="flex h-full items-center justify-center overflow-hidden rounded-2xl bg-white shadow-inner">
+                  {documentViewer.type === "pdf" ? (
+                    <object
+                      data={documentViewer.viewSrc}
+                      type="application/pdf"
+                      className="h-full w-full"
+                    >
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-center">
+                        <p className="text-base font-semibold text-slate-900">
+                          Unable to preview this PDF in the app.
+                        </p>
+                        <p className="text-sm text-slate-500">
+                          You can still download the file using the button above.
+                        </p>
+                      </div>
+                    </object>
+                  ) : (
+                    <img
+                      src={documentViewer.viewSrc || documentViewer.src}
+                      alt={documentViewer.title || "Uploaded document"}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
         )}
       </div>
