@@ -238,6 +238,11 @@ const uniqueSkills = (skills) =>
 const hasAtLeastOneProfileLink = (profileLinks = {}) =>
   Object.values(profileLinks || {}).some((value) => String(value || "").trim());
 
+const isValidName = (value = "") => /^[A-Za-z\s]+$/.test(String(value).trim());
+
+const isValidEmail = (value = "") =>
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value).trim());
+
 const buildProfileLinks = (profileLinks = {}) => ({
   linkedin: profileLinks.linkedin || "",
   github: profileLinks.github || "",
@@ -696,6 +701,21 @@ app.post("/api/auth/register", async (req, res) => {
 
     if (!name || !email || !password || !role) {
       res.status(400).json({ error: "Name, email, password, and role are required." });
+      return;
+    }
+
+    if (!isValidName(name)) {
+      res.status(400).json({ error: "Name must contain letters only." });
+      return;
+    }
+
+    if (!isValidEmail(email)) {
+      res.status(400).json({ error: "Email must be a valid email address with @." });
+      return;
+    }
+
+    if (String(password).trim().length < 8) {
+      res.status(400).json({ error: "Password must be at least 8 characters." });
       return;
     }
 

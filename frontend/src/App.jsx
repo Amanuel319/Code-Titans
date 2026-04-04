@@ -25,6 +25,11 @@ const fetchJson = async (url) => {
 const hasAtLeastOneProfileLink = (profileLinks = {}) =>
   Object.values(profileLinks || {}).some((value) => String(value || "").trim());
 
+const isValidName = (value = "") => /^[A-Za-z\s]+$/.test(String(value).trim());
+
+const isValidEmail = (value = "") =>
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value).trim());
+
 function App() {
   const skillOptions = [
     "JavaScript",
@@ -105,6 +110,13 @@ function App() {
   const [assistantError, setAssistantError] = useState("");
   const [assistantPanelOpen, setAssistantPanelOpen] = useState(false);
   const [assistantConversation, setAssistantConversation] = useState([]);
+  const [passwordVisibility, setPasswordVisibility] = useState({
+    studentLogin: false,
+    companyLogin: false,
+    adminLogin: false,
+    studentRegister: false,
+    companyRegister: false
+  });
 
   const sidebarLinks = [
     { id: "dashboard-panel", label: "Dashboard" },
@@ -323,6 +335,18 @@ function App() {
   };
 
   const validateRegistration = (payload) => {
+    if (!isValidName(payload.name)) {
+      return "Name must contain letters only.";
+    }
+
+    if (!isValidEmail(payload.email)) {
+      return "Email must be a valid email address with @.";
+    }
+
+    if (String(payload.password || "").trim().length < 8) {
+      return "Password must be at least 8 characters.";
+    }
+
     if (payload.role === "student") {
       if (
         !payload.name?.trim() ||
@@ -893,18 +917,59 @@ function App() {
                 </label>
                 <label className="flex flex-col gap-2 text-sm font-semibold text-slate-600">
                   Password
-                  <input
-                    type="password"
-                    placeholder="Enter your password"
-                    value={studentLogin.password}
-                    onChange={(event) =>
-                      setStudentLogin((prev) => ({
-                        ...prev,
-                        password: event.target.value
-                      }))
-                    }
-                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      type={passwordVisibility.studentLogin ? "text" : "password"}
+                      placeholder="Enter your password"
+                      value={studentLogin.password}
+                      onChange={(event) =>
+                        setStudentLogin((prev) => ({
+                          ...prev,
+                          password: event.target.value
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 pr-12 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPasswordVisibility((prev) => ({
+                          ...prev,
+                          studentLogin: !prev.studentLogin
+                        }))
+                      }
+                      aria-label={passwordVisibility.studentLogin ? "Hide password" : "Show password"}
+                      className="absolute inset-y-0 right-3 text-slate-500 transition hover:text-brand-600"
+                    >
+                      {passwordVisibility.studentLogin ? (
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          className="h-5 w-5"
+                        >
+                          <path d="M3 3l18 18" />
+                          <path d="M10.58 10.58a2 2 0 102.83 2.83" />
+                          <path d="M9.88 5.09A9.77 9.77 0 0112 4c5 0 9.27 3.11 11 8- .06.2-.06.4 0 .6a11.8 11.8 0 01-4.04 5.19" />
+                          <path d="M6.61 6.61A11.79 11.79 0 001 12c1.73 4.89 6 8 11 8 1.73 0 3.37-.37 4.84-1.03" />
+                        </svg>
+                      ) : (
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          className="h-5 w-5"
+                        >
+                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
                 </label>
         <button
                   type="submit"
@@ -944,18 +1009,59 @@ function App() {
                 </label>
                 <label className="flex flex-col gap-2 text-sm font-semibold text-slate-600">
                   Password
-                  <input
-                    type="password"
-                    placeholder="Enter your password"
-                    value={companyLogin.password}
-                    onChange={(event) =>
-                      setCompanyLogin((prev) => ({
-                        ...prev,
-                        password: event.target.value
-                      }))
-                    }
-                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      type={passwordVisibility.companyLogin ? "text" : "password"}
+                      placeholder="Enter your password"
+                      value={companyLogin.password}
+                      onChange={(event) =>
+                        setCompanyLogin((prev) => ({
+                          ...prev,
+                          password: event.target.value
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 pr-12 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPasswordVisibility((prev) => ({
+                          ...prev,
+                          companyLogin: !prev.companyLogin
+                        }))
+                      }
+                      aria-label={passwordVisibility.companyLogin ? "Hide password" : "Show password"}
+                      className="absolute inset-y-0 right-3 text-slate-500 transition hover:text-brand-600"
+                    >
+                      {passwordVisibility.companyLogin ? (
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          className="h-5 w-5"
+                        >
+                          <path d="M3 3l18 18" />
+                          <path d="M10.58 10.58a2 2 0 102.83 2.83" />
+                          <path d="M9.88 5.09A9.77 9.77 0 0112 4c5 0 9.27 3.11 11 8- .06.2-.06.4 0 .6a11.8 11.8 0 01-4.04 5.19" />
+                          <path d="M6.61 6.61A11.79 11.79 0 001 12c1.73 4.89 6 8 11 8 1.73 0 3.37-.37 4.84-1.03" />
+                        </svg>
+                      ) : (
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          className="h-5 w-5"
+                        >
+                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
                 </label>
                 <button
                   type="submit"
@@ -995,18 +1101,59 @@ function App() {
                 </label>
                 <label className="flex flex-col gap-2 text-sm font-semibold text-slate-600">
                   Password
-                  <input
-                    type="password"
-                    placeholder="Enter admin password"
-                    value={adminLogin.password}
-                    onChange={(event) =>
-                      setAdminLogin((prev) => ({
-                        ...prev,
-                        password: event.target.value
-                      }))
-                    }
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      type={passwordVisibility.adminLogin ? "text" : "password"}
+                      placeholder="Enter admin password"
+                      value={adminLogin.password}
+                      onChange={(event) =>
+                        setAdminLogin((prev) => ({
+                          ...prev,
+                          password: event.target.value
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 pr-12 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPasswordVisibility((prev) => ({
+                          ...prev,
+                          adminLogin: !prev.adminLogin
+                        }))
+                      }
+                      aria-label={passwordVisibility.adminLogin ? "Hide password" : "Show password"}
+                      className="absolute inset-y-0 right-3 text-slate-500 transition hover:text-brand-600"
+                    >
+                      {passwordVisibility.adminLogin ? (
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          className="h-5 w-5"
+                        >
+                          <path d="M3 3l18 18" />
+                          <path d="M10.58 10.58a2 2 0 102.83 2.83" />
+                          <path d="M9.88 5.09A9.77 9.77 0 0112 4c5 0 9.27 3.11 11 8- .06.2-.06.4 0 .6a11.8 11.8 0 01-4.04 5.19" />
+                          <path d="M6.61 6.61A11.79 11.79 0 001 12c1.73 4.89 6 8 11 8 1.73 0 3.37-.37 4.84-1.03" />
+                        </svg>
+                      ) : (
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          className="h-5 w-5"
+                        >
+                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
                 </label>
                 <button
                   type="submit"
@@ -1100,18 +1247,59 @@ function App() {
                 </label>
                 <label className="flex flex-col gap-2 text-sm font-semibold text-slate-600">
                   Password
-                  <input
-                    type="password"
-                    placeholder="Create a password"
-                    value={studentRegister.password}
-                    onChange={(event) =>
-                      setStudentRegister((prev) => ({
-                        ...prev,
-                        password: event.target.value
-                      }))
-                    }
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      type={passwordVisibility.studentRegister ? "text" : "password"}
+                      placeholder="Create a password"
+                      value={studentRegister.password}
+                      onChange={(event) =>
+                        setStudentRegister((prev) => ({
+                          ...prev,
+                          password: event.target.value
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 pr-12 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPasswordVisibility((prev) => ({
+                          ...prev,
+                          studentRegister: !prev.studentRegister
+                        }))
+                      }
+                      aria-label={passwordVisibility.studentRegister ? "Hide password" : "Show password"}
+                      className="absolute inset-y-0 right-3 text-slate-500 transition hover:text-brand-600"
+                    >
+                      {passwordVisibility.studentRegister ? (
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          className="h-5 w-5"
+                        >
+                          <path d="M3 3l18 18" />
+                          <path d="M10.58 10.58a2 2 0 102.83 2.83" />
+                          <path d="M9.88 5.09A9.77 9.77 0 0112 4c5 0 9.27 3.11 11 8- .06.2-.06.4 0 .6a11.8 11.8 0 01-4.04 5.19" />
+                          <path d="M6.61 6.61A11.79 11.79 0 001 12c1.73 4.89 6 8 11 8 1.73 0 3.37-.37 4.84-1.03" />
+                        </svg>
+                      ) : (
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          className="h-5 w-5"
+                        >
+                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
                 </label>
                 <label className="flex flex-col gap-2 text-sm font-semibold text-slate-600">
                   Major
@@ -1335,18 +1523,59 @@ function App() {
                 </label>
                 <label className="flex flex-col gap-2 text-sm font-semibold text-slate-600">
                   Password
-                  <input
-                    type="password"
-                    placeholder="Create a password"
-                    value={companyRegister.password}
-                    onChange={(event) =>
-                      setCompanyRegister((prev) => ({
-                        ...prev,
-                        password: event.target.value
-                      }))
-                    }
-                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      type={passwordVisibility.companyRegister ? "text" : "password"}
+                      placeholder="Create a password"
+                      value={companyRegister.password}
+                      onChange={(event) =>
+                        setCompanyRegister((prev) => ({
+                          ...prev,
+                          password: event.target.value
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 pr-12 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPasswordVisibility((prev) => ({
+                          ...prev,
+                          companyRegister: !prev.companyRegister
+                        }))
+                      }
+                      aria-label={passwordVisibility.companyRegister ? "Hide password" : "Show password"}
+                      className="absolute inset-y-0 right-3 text-slate-500 transition hover:text-brand-600"
+                    >
+                      {passwordVisibility.companyRegister ? (
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          className="h-5 w-5"
+                        >
+                          <path d="M3 3l18 18" />
+                          <path d="M10.58 10.58a2 2 0 102.83 2.83" />
+                          <path d="M9.88 5.09A9.77 9.77 0 0112 4c5 0 9.27 3.11 11 8- .06.2-.06.4 0 .6a11.8 11.8 0 01-4.04 5.19" />
+                          <path d="M6.61 6.61A11.79 11.79 0 001 12c1.73 4.89 6 8 11 8 1.73 0 3.37-.37 4.84-1.03" />
+                        </svg>
+                      ) : (
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          className="h-5 w-5"
+                        >
+                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
                 </label>
                 <label className="flex flex-col gap-2 text-sm font-semibold text-slate-600">
                   Location
