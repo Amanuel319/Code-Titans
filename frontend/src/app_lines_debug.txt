@@ -1,0 +1,375 @@
+1600:                               .filter(([, value]) => value)
+1601:                               .map(([key, value]) => (
+1602:                                 <a
+1603:                                   key={`${company._id}-${key}`}
+1604:                                   href={value}
+1605:                                   target="_blank"
+1606:                                   rel="noreferrer"
+1607:                                   className="rounded-full border border-brand-100 bg-brand-50 px-2 py-1"
+1608:                                 >
+1609:                                   {key}
+1610:                                 </a>
+1611:                               ))}
+1612:                           </div>
+1613:                         </div>
+1614:                       ))
+1615:                     ) : (
+1616:                       <p className="text-sm text-slate-500">
+1617:                         No company uploads yet.
+1618:                       </p>
+1619:                     )}
+1620:                   </div>
+1621:                 </div>
+1622: 
+1623:                 <div className="rounded-xl bg-white p-4">
+1624:                   <h4 className="text-sm font-semibold text-slate-900">
+1625:                     Posted Company Jobs
+1626:                   </h4>
+1627:                   <div className="mt-3 space-y-3">
+1628:                     {adminOverview.companyJobs.length ? (
+1629:                       adminOverview.companyJobs.map((job) => (
+1630:                         <div
+1631:                           key={job._id || job.id}
+1632:                           className="rounded-xl border border-slate-200 p-3 text-sm"
+1633:                         >
+1634:                           <p className="font-semibold text-slate-900">
+1635:                             {job.title}
+1636:                           </p>
+1637:                           <p className="text-slate-500">
+1638:                             {job.company} · {job.location} · {job.type}
+1639:                           </p>
+1640:                           <p className="mt-1 text-slate-500">{job.description}</p>
+1641:                         </div>
+1642:                       ))
+1643:                     ) : (
+1644:                       <p className="text-sm text-slate-500">No jobs posted yet.</p>
+1645:                     )}
+1646:                   </div>
+1647:                 </div>
+1648: 
+1649:                 <div className="rounded-xl bg-white p-4">
+1650:                   <h4 className="text-sm font-semibold text-slate-900">
+1651:                     Student Requests
+1652:                   </h4>
+1653:                   <div className="mt-3 space-y-3">
+1654:                     {adminOverview.requests.length ? (
+1655:                       adminOverview.requests.map((request) => (
+1656:                         <div
+1657:                           key={request._id}
+1658:                           className="rounded-xl border border-slate-200 p-3 text-sm"
+1659:                         >
+1660:                           <p className="font-semibold text-slate-900">
+1661:                             {request.studentName}
+1662:                           </p>
+1663:                           <p className="text-slate-500">
+1664:                             {request.studentEmail} · {request.companyName}
+1665:                           </p>
+1666:                         <p className="mt-1 text-slate-500">
+1667:                           Job: {request.jobTitle || request.jobId}
+1668:                         </p>
+1669:                           <p className="mt-1 text-xs font-semibold text-brand-600">
+1670:                             Status: {request.status}
+1671:                           </p>
+1672:                         </div>
+1673:                       ))
+1674:                     ) : (
+1675:                       <p className="text-sm text-slate-500">
+1676:                         No requests submitted yet.
+1677:                       </p>
+1678:                     )}
+1679:                   </div>
+1680:                 </div>
+1681:               </div>
+1682:             </div>
+1683:           )}
+1684:         </section>
+1685: 
+1686:         {user && (
+1687:           <>
+1688:             <header className="fixed top-0 left-0 right-0 z-50 bg-white border-b border-slate-200 p-4 flex items-center">
+1689:               <button
+1690:                 onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+1691:                 className="flex flex-col space-y-1 p-2 hover:bg-slate-100 rounded"
+1692:               >
+1693:                 <span className="w-2 h-2 bg-slate-600 rounded-full"></span>
+1694:                 <span className="w-2 h-2 bg-slate-600 rounded-full"></span>
+1695:                 <span className="w-2 h-2 bg-slate-600 rounded-full"></span>
+1696:               </button>
+1697:             </header>
+1698: 
+1699:             <main className="pt-16">
+1700:               {isSidebarOpen && (
+1701:                 <div
+1702:                   className="fixed inset-0 bg-black bg-opacity-50 z-40"
+1703:                   onClick={() => setIsSidebarOpen(false)}
+1704:                 ></div>
+1705:               )}
+1706:               <aside className={`fixed top-16 left-0 h-[calc(100vh-4rem)] w-80 bg-white border-r border-slate-200 p-6 shadow-lg transform transition-transform duration-300 overflow-y-auto z-50 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+1707:                 {user && (
+1708:                   <Sidebar
+1709:                     user={user}
+1710:                     isEditingProfile={isEditingProfile}
+1711:                     setIsEditingProfile={setIsEditingProfile}
+1712:                     profileDraft={profileDraft}
+1713:                     setProfileDraft={setProfileDraft}
+1714:                     handleAvatarChange={handleAvatarChange}
+1715:                     handleProfileDocUpload={handleProfileDocUpload}
+1716:                     saveProfile={saveProfile}
+1717:                     getInitials={getInitials}
+1718:                     skillOptions={skillOptions}
+1719:                     toggleSkillSelection={toggleSkillSelection}
+1720:                     authMessage={authMessage}
+1721:                     authError={authError}
+1722:                   />
+1723:                 )}
+1724:                 <h2 className="text-lg font-semibold text-slate-900 mt-6">
+1725:                   {user?.role === "company" ? "Candidate Profiles" : "Student Profile"}
+1726:                 </h2>
+1727:                 <label className="mt-4 flex flex-col gap-2 text-sm font-semibold text-slate-600">
+1728:                   {user?.role === "company" ? "Select candidate" : "Select student"}
+1729:                   <select
+1730:                     className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+1731:                     value={selectedStudentId}
+1732:                     onChange={(event) => setSelectedStudentId(event.target.value)}
+1733:                   >
+1734:                     {students.map((student) => (
+1735:                       <option key={student.id} value={student.id}>
+1736:                         {student.name}
+1737:                       </option>
+1738:                     ))}
+1739:                   </select>
+1740:                 </label>
+1741: 
+1742:                 {matchData?.student && (
+1743:                   <div className="mt-6 space-y-5">
+1744:                     {user?.role === "company" && (
+1745:                       <div className="rounded-xl border border-slate-100 bg-white px-3 py-2 text-xs font-semibold text-slate-500">
+1746:                         Read-only candidate view
+1747:                       </div>
+1748:                     )}
+1749:                     <div>
+1750:                       <p className="text-lg font-semibold text-slate-900">
+1751:                         {matchData.student.name}
+1752:                       </p>
+1753:                       <p className="text-sm text-slate-500">
+1754:                         {matchData.student.major} · GPA{" "}
+1755:                         {matchData.student.gpa ?? "Document uploaded"}
+1756:                       </p>
+1757:                       <p className="text-sm text-slate-500">
+1758:                         {matchData.student.location}
+1759:                       </p>
+1760:                     </div>
+1761: 
+1762:                     <div>
+1763:                       <h3 className="text-sm font-semibold text-slate-700">Skills</h3>
+1764:                       <div className="mt-2 flex flex-wrap gap-2">
+1765:                         {(matchData.student.selectedSkills?.length
+1766:                           ? matchData.student.selectedSkills
+1767:                           : matchData.student.skills
+1768:                         ).map((skill) => (
+1769:                           <span
+1770:                             className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600"
+1771:                             key={skill}
+1772:                           >
+1773:                             {skill}
+1774:                           </span>
+1775:                         ))}
+1776:                       </div>
+1777:                     </div>
+1778: 
+1779:                     <div>
+1780:                       <h3 className="text-sm font-semibold text-slate-700">Projects</h3>
+1781:                       <ul className="mt-2 list-disc space-y-1 pl-4 text-sm text-slate-600">
+1782:                         {matchData.student.projects.map((project) => (
+1783:                           <li key={project}>{project}</li>
+1784:                         ))}
+1785:                       </ul>
+1786:                       <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold text-brand-600">
+1787:                         {matchData.student.gpaDocumentDataUrl && (
+1788:                           <a
+1789:                             href={matchData.student.gpaDocumentDataUrl}
+1790:                             target="_blank"
+1791:                             rel="noreferrer"
+1792:                             className="rounded-full border border-brand-100 bg-brand-50 px-2 py-1"
+1793:                           >
+1794:                             GPA Document
+1795:                           </a>
+1796:                         )}
+1797:                         {matchData.student.projectDocumentDataUrl && (
+1798:                           <a
+1799:                             href={matchData.student.projectDocumentDataUrl}
+1800:                             target="_blank"
+1801:                             rel="noreferrer"
+1802:                             className="rounded-full border border-brand-100 bg-brand-50 px-2 py-1"
+1803:                           >
+1804:                             Project Document
+1805:                           </a>
+1806:                         )}
+1807:                       </div>
+1808:                     </div>
+1809:                   </div>
+1810:                 )}
+1811: 
+1812:                 {authMessage && (
+1813:                   <p className="mt-6 text-sm font-semibold text-emerald-600">
+1814:                     {authMessage}
+1815:                   </p>
+1816:                 )}
+1817:                 {authError && (
+1818:                   <p className="mt-6 text-sm font-semibold text-rose-600">
+1819:                     {authError}
+1820:                   </p>
+1821:                 )}
+1822:                 {loading && (
+1823:                   <p className="mt-6 text-sm font-medium text-slate-400">
+1824:                     Loading student data...
+1825:                   </p>
+1826:                 )}
+1827:                 {error && (
+1828:                   <p className="mt-6 text-sm font-semibold text-rose-600">{error}</p>
+1829:                 )}
+1830:               </aside>
+1831: 
+1832:               <section className="p-6">
+1833:                 <section
+1834:                   id="matches-panel"
+1835:                   className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
+1836:                 >
+1837:                   <div className="flex items-center justify-between">
+1838:                     <h2 className="text-lg font-semibold text-slate-900">Top Matches</h2>
+1839:                     <span className="rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
+1840:                 AI ranked
+1841:               </span>
+1842:             </div>
+1843:             {loading && (
+1844:               <p className="mt-4 text-sm font-medium text-slate-400">
+1845:                 Loading matches...
+1846:               </p>
+1847:             )}
+1848:             {!loading && matchData?.matches?.length === 0 && (
+1849:               <p className="mt-4 text-sm text-slate-500">No matches found.</p>
+1850:             )}
+1851:             <div className="mt-4 grid gap-4">
+1852:               {matchData?.matches?.map((match) => (
+1853:                 <article
+1854:                   key={match.job.id}
+1855:                   className="rounded-2xl border border-slate-100 bg-slate-50/60 p-5 transition hover:border-brand-200 hover:bg-white"
+1856:                 >
+1857:                   <div className="flex flex-wrap items-start justify-between gap-4">
+1858:                     <div>
+1859:                       <h3 className="text-base font-semibold text-slate-900">
+1860:                         {match.job.title}
+1861:                       </h3>
+1862:                       <p className="mt-1 text-sm text-slate-500">
+1863:                         {match.job.company} · {match.job.location} · {match.job.type}
+1864:                       </p>
+1865:                     </div>
+1866:                     <span className="rounded-full bg-slate-900 px-3 py-1 text-xs font-semibold text-white">
+1867:                       {match.score}% match
+1868:                     </span>
+1869:                   </div>
+1870:                   <p className="mt-3 text-sm text-slate-600">
+1871:                     {match.job.description}
+1872:                   </p>
+1873:                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
+1874:                     <div>
+1875:                       <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+1876:                         Matched
+1877:                       </p>
+1878:                       <div className="mt-2 flex flex-wrap gap-2">
+1879:                         {match.matchedSkills.map((skill) => (
+1880:                           <span
+1881:                             className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700"
+1882:                             key={skill}
+1883:                           >
+1884:                             {skill}
+1885:                           </span>
+1886:                         ))}
+1887:                       </div>
+1888:                     </div>
+1889:                     <div>
+1890:                       <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+1891:                         Missing
+1892:                       </p>
+1893:                       <div className="mt-2 flex flex-wrap gap-2">
+1894:                         {match.missingSkills.map((skill) => (
+1895:                           <span
+1896:                             className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-700"
+1897:                             key={skill}
+1898:                           >
+1899:                             {skill}
+1900:                           </span>
+1901:                         ))}
+1902:                       </div>
+1903:                     </div>
+1904:                   </div>
+1905:                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500">
+1906:                     <span>Deadline: {match.job.deadline}</span>
+1907:                     {user?.role === "student" ? (
+1908:                       <button
+1909:                         type="button"
+1910:                         onClick={() => requestJobIntro(match.job.id)}
+1911:                         className="rounded-full bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-700"
+1912:                       >
+1913:                         Request intro
+1914:                       </button>
+1915:                     ) : (
+1916:                       <button className="rounded-full bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-700">
+1917:                         Request intro
+1918:                       </button>
+1919:                     )}
+1920:                   </div>
+1921:                 </article>
+1922:               ))}
+1923:         </div>
+1924:       </section>
+1925: 
+1926:       <section
+1927:         id="ai-matching-panel"
+1928:         className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
+1929:       >
+1930:         <h2 className="text-lg font-semibold text-slate-900">
+1931:           How the AI matching works
+1932:         </h2>
+1933:         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+1934:           {[
+1935:             {
+1936:               title: "Collect profiles",
+1937:               detail: "Student skills, projects, GPA, and location."
+1938:             },
+1939:             {
+1940:               title: "Score the fit",
+1941:               detail: "Skill overlap + major match + location weighting."
+1942:             },
+1943:             {
+1944:               title: "Explain results",
+1945:               detail: "Show matched skills and the next skills to learn."
+1946:             },
+1947:             {
+1948:               title: "Track outcomes",
+1949:               detail: "Applications, reminders, and success analytics."
+1950:             }
+1951:           ].map((item) => (
+1952:             <div
+1953:               key={item.title}
+1954:               className="rounded-2xl border border-slate-100 bg-slate-50 p-4"
+1955:             >
+1956:               <h3 className="text-sm font-semibold text-slate-900">
+1957:                 {item.title}
+1958:               </h3>
+1959:               <p className="mt-2 text-sm text-slate-600">{item.detail}</p>
+1960:             </div>
+1961:           ))}
+1962:         </div>
+1963:       </section>
+1964:       </section>
+1965:         </main>
+1966:           </>
+1967:         )}
+1968:       </div>
+1969:     </div>
+1970:   );
+1971: }
+1972: 
+1973: export default App;
+1974: 
