@@ -27,7 +27,6 @@ const JWT_SECRET = process.env.JWT_SECRET || "career_navigator_dev_secret";
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@abc12";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
 const ADMIN_NAME = process.env.ADMIN_NAME || "Platform Admin";
-const DEMO_COMPANY_PASSWORD = process.env.DEMO_COMPANY_PASSWORD || "company123";
 
 app.use(cors());
 app.use(express.json({ limit: "8mb" }));
@@ -153,7 +152,15 @@ const StudentSchema = new mongoose.Schema(
     projects: [{ type: String }],
     gpaDocumentDataUrl: { type: String },
     projectDocumentDataUrl: { type: String },
-    selectedSkills: [{ type: String }]
+    selectedSkills: [{ type: String }],
+    profileLinks: {
+      linkedin: { type: String },
+      github: { type: String },
+      portfolio: { type: String },
+      behance: { type: String },
+      dribbble: { type: String },
+      x: { type: String }
+    }
   },
   { timestamps: true }
 );
@@ -227,6 +234,33 @@ const normalize = (value) =>
 
 const uniqueSkills = (skills) =>
   Array.from(new Set((skills || []).map(normalize).filter(Boolean)));
+
+const hasAtLeastOneProfileLink = (profileLinks = {}) =>
+  Object.values(profileLinks || {}).some((value) => String(value || "").trim());
+
+const buildProfileLinks = (profileLinks = {}) => ({
+  linkedin: profileLinks.linkedin || "",
+  github: profileLinks.github || "",
+  portfolio: profileLinks.portfolio || "",
+  behance: profileLinks.behance || "",
+  dribbble: profileLinks.dribbble || "",
+  x: profileLinks.x || ""
+});
+
+const hydrateStudentProfileLinks = async (student) => {
+  if (!student) return student;
+
+  const currentProfileLinks = buildProfileLinks(student.profileLinks || {});
+  if (hasAtLeastOneProfileLink(currentProfileLinks) || !student.userId) {
+    return { ...student, profileLinks: currentProfileLinks };
+  }
+
+  const linkedUser = await User.findById(student.userId).select("profileLinks").lean();
+  return {
+    ...student,
+    profileLinks: buildProfileLinks(linkedUser?.profileLinks || {})
+  };
+};
 
 const calculateMatch = (student, job) => {
   const studentSkills = uniqueSkills(student.skills);
@@ -321,6 +355,33 @@ app.post("/api/auth/register", async (req, res) => {
       return;
     }
 
+    if (!hasAtLeastOneProfileLink(profileLinks)) {
+      res.status(400).json({
+        error: "Add at least one profile link like LinkedIn, GitHub, or Portfolio."
+      });
+      return;
+    }
+
+    if (role === "student") {
+      if (!major || !gpaDocumentDataUrl || !projectDocumentDataUrl || !selectedSkills.length) {
+        res.status(400).json({
+          error:
+            "Students must fill all fields, upload GPA and project files, choose at least one skill, and add one profile link."
+        });
+        return;
+      }
+    }
+
+    if (role === "company") {
+      if (!companyName || !location) {
+        res.status(400).json({
+          error:
+            "Companies must fill all fields and add at least one profile link."
+        });
+        return;
+      }
+    }
+
     const existingUser = await User.findOne({ email: email.toLowerCase() }).lean();
     if (existingUser) {
       res.status(409).json({ error: "Email already registered." });
@@ -336,14 +397,7 @@ app.post("/api/auth/register", async (req, res) => {
       major: role === "student" ? major || "" : undefined,
       companyName: role === "company" ? companyName || "" : undefined,
       location: location || "",
-      profileLinks: {
-        linkedin: profileLinks.linkedin || "",
-        github: profileLinks.github || "",
-        portfolio: profileLinks.portfolio || "",
-        behance: profileLinks.behance || "",
-        dribbble: profileLinks.dribbble || "",
-        x: profileLinks.x || ""
-      },
+      profileLinks: buildProfileLinks(profileLinks),
       gpaDocumentDataUrl: role === "student" ? gpaDocumentDataUrl || "" : undefined,
       projectDocumentDataUrl:
         role === "student" ? projectDocumentDataUrl || "" : undefined,
@@ -365,7 +419,8 @@ app.post("/api/auth/register", async (req, res) => {
           projects: projectDocumentDataUrl ? ["Project document uploaded"] : [],
           gpaDocumentDataUrl: gpaDocumentDataUrl || "",
           projectDocumentDataUrl: projectDocumentDataUrl || "",
-          selectedSkills
+          selectedSkills,
+          profileLinks: buildProfileLinks(profileLinks)
         });
       }
     }
@@ -392,9 +447,13 @@ app.post("/api/auth/register", async (req, res) => {
 
 app.post("/api/auth/login", async (req, res) => {
   try {
-    const { email, password } = req.body || {};
+    const { email, password, expectedRole } = req.body || {};
     if (!email || !password) {
       res.status(400).json({ error: "Email and password are required." });
+      return;
+    }
+    if (expectedRole && !["student", "company", "admin"].includes(expectedRole)) {
+      res.status(400).json({ error: "Invalid login role." });
       return;
     }
 
@@ -407,6 +466,12 @@ app.post("/api/auth/login", async (req, res) => {
     const isValid = await bcrypt.compare(password, user.passwordHash);
     if (!isValid) {
       res.status(401).json({ error: "Invalid credentials." });
+      return;
+    }
+    if (expectedRole && user.role !== expectedRole) {
+      res.status(403).json({
+        error: `This account is not a ${expectedRole} account. Please use the correct login form.`
+      });
       return;
     }
 
@@ -476,14 +541,7 @@ app.put("/api/auth/profile", authenticate, async (req, res) => {
       major,
       companyName,
       location,
-      profileLinks: {
-        linkedin: profileLinks.linkedin || "",
-        github: profileLinks.github || "",
-        portfolio: profileLinks.portfolio || "",
-        behance: profileLinks.behance || "",
-        dribbble: profileLinks.dribbble || "",
-        x: profileLinks.x || ""
-      }
+      profileLinks: buildProfileLinks(profileLinks)
     };
 
     if (typeof avatarDataUrl === "string") {
@@ -519,6 +577,7 @@ app.put("/api/auth/profile", authenticate, async (req, res) => {
             gpaDocumentDataUrl: user.gpaDocumentDataUrl || "",
             projectDocumentDataUrl: user.projectDocumentDataUrl || "",
             selectedSkills: user.selectedSkills || [],
+            profileLinks: user.profileLinks || {},
             projects: user.projectDocumentDataUrl
               ? ["Project document uploaded"]
               : []
@@ -541,7 +600,7 @@ app.put("/api/auth/profile", authenticate, async (req, res) => {
       major: user.major,
       companyName: user.companyName,
       location: user.location,
-      profileLinks: user.profileLinks || {},
+      profileLinks: buildProfileLinks(user.profileLinks || {}),
       avatarDataUrl: user.avatarDataUrl || "",
       gpaDocumentDataUrl: user.gpaDocumentDataUrl || "",
       projectDocumentDataUrl: user.projectDocumentDataUrl || "",
@@ -555,7 +614,8 @@ app.put("/api/auth/profile", authenticate, async (req, res) => {
 app.get("/api/students", async (req, res) => {
   try {
     const students = await Student.find().sort({ name: 1 }).lean();
-    res.json(students);
+    const hydratedStudents = await Promise.all(students.map(hydrateStudentProfileLinks));
+    res.json(hydratedStudents);
   } catch (error) {
     res.status(500).json({ error: "Unable to load students." });
   }
@@ -588,6 +648,8 @@ app.get("/api/matches", async (req, res) => {
       return;
     }
 
+    student = await hydrateStudentProfileLinks(student);
+
     const jobs = await Job.find().lean();
     const matches = jobs
       .map((job) => calculateMatch(student, job))
@@ -611,7 +673,8 @@ app.post("/api/students", async (req, res) => {
       location,
       skills = [],
       interests = [],
-      projects = []
+      projects = [],
+      profileLinks = {}
     } = req.body || {};
 
     if (!name || !major) {
@@ -627,7 +690,15 @@ app.post("/api/students", async (req, res) => {
       location: location || "Unknown",
       skills,
       interests,
-      projects
+      projects,
+      profileLinks: {
+        linkedin: profileLinks.linkedin || "",
+        github: profileLinks.github || "",
+        portfolio: profileLinks.portfolio || "",
+        behance: profileLinks.behance || "",
+        dribbble: profileLinks.dribbble || "",
+        x: profileLinks.x || ""
+      }
     });
 
     res.status(201).json(newStudent.toObject());
@@ -857,7 +928,9 @@ app.get("/api/admin/overview", authenticate, requireRole("admin"), async (req, r
       JobRequest.find().sort({ createdAt: -1 }).lean()
     ]);
 
-    res.json({ users, students, companyJobs, requests });
+    const hydratedStudents = await Promise.all(students.map(hydrateStudentProfileLinks));
+
+    res.json({ users, students: hydratedStudents, companyJobs, requests });
   } catch (error) {
     res.status(500).json({ error: "Unable to load admin overview." });
   }
@@ -872,62 +945,21 @@ if (fs.existsSync(clientBuildPath)) {
 }
 
 const seedDatabase = async () => {
-  const studentCount = await Student.countDocuments();
-  const jobCount = await Job.countDocuments();
   const adminUser = await User.findOne({ email: ADMIN_EMAIL.toLowerCase() }).lean();
 
-  if (studentCount === 0) {
-    await Student.insertMany(studentSeed);
-  }
-  const existingCompanyUsers = await User.find({
-    role: "company",
-    email: { $in: demoCompanySeeds.map((company) => company.email) }
-  }).lean();
-  const existingCompanyEmails = new Set(existingCompanyUsers.map((company) => company.email));
+  // Remove previously seeded demo records while keeping real registered users intact.
+  await Promise.all([
+    Student.deleteMany({ id: { $in: studentSeed.map((student) => student.id) } }),
+    User.deleteMany({
+      role: "company",
+      email: { $in: demoCompanySeeds.map((company) => company.email) }
+    }),
+    Job.deleteMany({ id: { $in: jobSeed.map((job) => job.id) } }),
+    JobRequest.deleteMany({
+      companyName: { $in: demoCompanySeeds.map((company) => company.companyName) }
+    })
+  ]);
 
-  if (existingCompanyEmails.size < demoCompanySeeds.length) {
-    const passwordHash = await bcrypt.hash(DEMO_COMPANY_PASSWORD, 10);
-    const missingCompanies = demoCompanySeeds
-      .filter((company) => !existingCompanyEmails.has(company.email))
-      .map((company) => ({
-        ...company,
-        passwordHash,
-        role: "company"
-      }));
-
-    if (missingCompanies.length) {
-      await User.insertMany(missingCompanies);
-    }
-  }
-
-  const companyUsers = await User.find({
-    role: "company",
-    companyName: { $in: demoCompanySeeds.map((company) => company.companyName) }
-  }).lean();
-  const companyIdByName = new Map(
-    companyUsers.map((company) => [company.companyName || company.name, String(company._id)])
-  );
-
-  if (jobCount === 0) {
-    await Job.insertMany(
-      jobSeed.map((job) => ({
-        ...job,
-        companyUserId: companyIdByName.get(job.company) || ""
-      }))
-    );
-  } else {
-    await Promise.all(
-      jobSeed.map((job) =>
-        Job.updateMany(
-          {
-            company: job.company,
-            $or: [{ companyUserId: { $exists: false } }, { companyUserId: "" }]
-          },
-          { $set: { companyUserId: companyIdByName.get(job.company) || "" } }
-        )
-      )
-    );
-  }
   if (!adminUser) {
     const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, 10);
     await User.create({

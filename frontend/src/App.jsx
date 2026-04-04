@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import Sidebar from "./components/Sidebar";
 
 const parseJsonResponse = async (response) => {
   const text = await response.text();
@@ -20,6 +21,9 @@ const fetchJson = async (url) => {
   }
   return data;
 };
+
+const hasAtLeastOneProfileLink = (profileLinks = {}) =>
+  Object.values(profileLinks || {}).some((value) => String(value || "").trim());
 
 function App() {
   const skillOptions = [
@@ -85,6 +89,7 @@ function App() {
   const [jobRequests, setJobRequests] = useState([]);
   const [studentRequests, setStudentRequests] = useState([]);
   const [adminOverview, setAdminOverview] = useState(null);
+  const [searchQuery, setSearchQuery] = useState("");
   const [jobPostDraft, setJobPostDraft] = useState({
     title: "",
     location: "",
@@ -97,7 +102,7 @@ function App() {
 
   const sidebarLinks = [
     { id: "dashboard-panel", label: "Dashboard" },
-    { id: "profile-panel", label: "Profile" },
+    { id: "student-profile-panel", label: "Profile" },
     ...(user?.role === "student"
       ? [{ id: "student-requests-panel", label: "My Requests" }]
       : []),
@@ -275,7 +280,7 @@ function App() {
     return () => window.clearInterval(intervalId);
   }, [user, apiBase]);
 
-  const handleAuth = async (endpoint, payload, successLabel) => {
+  const handleAuth = async (endpoint, payload, successLabel, expectedRole = null) => {
     try {
       setAuthMessage("");
       setAuthError("");
@@ -285,7 +290,11 @@ function App() {
       const response = await fetch(`${apiBase}/auth/${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(
+          endpoint === "login" && expectedRole
+            ? { ...payload, expectedRole }
+            : payload
+        )
       });
       const data = await parseJsonResponse(response);
       if (!response.ok) {
@@ -294,12 +303,51 @@ function App() {
       if (!data) {
         throw new Error("Empty server response.");
       }
+      if (endpoint === "login" && expectedRole && data.user.role !== expectedRole) {
+        throw new Error(
+          `This account is not a ${expectedRole} account. Please use the correct login form.`
+        );
+      }
       setAuthMessage(`${successLabel} successful for ${data.user.name}`);
       setUser(data.user);
       localStorage.setItem("careerNavigatorToken", data.token);
     } catch (err) {
       setAuthError(err.message || "Unable to authenticate.");
     }
+  };
+
+  const validateRegistration = (payload) => {
+    if (payload.role === "student") {
+      if (
+        !payload.name?.trim() ||
+        !payload.email?.trim() ||
+        !payload.password?.trim() ||
+        !payload.major?.trim() ||
+        !payload.gpaDocumentDataUrl ||
+        !payload.projectDocumentDataUrl ||
+        !payload.selectedSkills?.length
+      ) {
+        return "Students must fill all fields, upload GPA and project files, and select at least one skill.";
+      }
+    }
+
+    if (payload.role === "company") {
+      if (
+        !payload.name?.trim() ||
+        !payload.companyName?.trim() ||
+        !payload.email?.trim() ||
+        !payload.password?.trim() ||
+        !payload.location?.trim()
+      ) {
+        return "Companies must fill all fields before registering.";
+      }
+    }
+
+    if (!hasAtLeastOneProfileLink(payload.profileLinks)) {
+      return "Add at least one profile link like LinkedIn, GitHub, or Portfolio.";
+    }
+
+    return "";
   };
 
   const handleLogout = () => {
@@ -588,13 +636,53 @@ function App() {
     return { averageScore, totalJobs };
   }, [matchData]);
 
+  const normalizedSearchQuery = searchQuery.trim().toLowerCase();
+
+  const filteredStudents = useMemo(() => {
+    if (!normalizedSearchQuery) return students;
+    return students.filter((student) =>
+      [
+        student.name,
+        student.major,
+        student.location,
+        ...(student.selectedSkills || []),
+        ...(student.skills || [])
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(normalizedSearchQuery)
+    );
+  }, [students, normalizedSearchQuery]);
+
+  const filteredMatches = useMemo(() => {
+    const matches = matchData?.matches || [];
+    if (!normalizedSearchQuery) return matches;
+    return matches.filter((match) =>
+      [
+        match.job.title,
+        match.job.company,
+        match.job.location,
+        match.job.type,
+        match.job.deadline,
+        match.job.description,
+        ...(match.job.skills || []),
+        ...(match.job.majors || []),
+        ...(match.matchedSkills || []),
+        ...(match.missingSkills || [])
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(normalizedSearchQuery)
+    );
+  }, [matchData, normalizedSearchQuery]);
+
   const adminUsers = adminOverview?.users || [];
   const adminStudents = adminOverview?.students || [];
   const adminCompanies = adminUsers.filter((item) => item.role === "company");
 
   return (
     <div className="min-h-screen">
-      <div className="mx-auto flex max-w-6xl flex-col gap-10 px-6 py-10">
+      <div className={`mx-auto flex max-w-6xl flex-col gap-10 px-6 py-10 ${user ? "pt-24" : ""}`}>
         {user && (
           <header className="rounded-3xl border border-brand-100 bg-gradient-to-br from-brand-50 via-white to-brand-100 p-8 shadow-lg">
             <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
@@ -673,7 +761,7 @@ function App() {
                 className="mt-6 space-y-4"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  handleAuth("login", studentLogin, "Student login");
+                  handleAuth("login", studentLogin, "Student login", "student");
                 }}
               >
                 <p className="text-xs font-semibold text-slate-400">
@@ -727,7 +815,7 @@ function App() {
                 className="mt-6 space-y-4"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  handleAuth("login", companyLogin, "Company login");
+                  handleAuth("login", companyLogin, "Company login", "company");
                 }}
               >
                 <label className="flex flex-col gap-2 text-sm font-semibold text-slate-600">
@@ -778,7 +866,7 @@ function App() {
                 className="mt-6 space-y-4"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  handleAuth("login", adminLogin, "Admin login");
+                  handleAuth("login", adminLogin, "Admin login", "admin");
                 }}
               >
                 <label className="flex flex-col gap-2 text-sm font-semibold text-slate-600">
@@ -857,9 +945,16 @@ function App() {
                 className="mt-6 space-y-4"
                 onSubmit={(event) => {
                   event.preventDefault();
+                  const payload = { ...studentRegister, role: "student" };
+                  const validationError = validateRegistration(payload);
+                  if (validationError) {
+                    setAuthMessage("");
+                    setAuthError(validationError);
+                    return;
+                  }
                   handleAuth(
                     "register",
-                    { ...studentRegister, role: "student" },
+                    payload,
                     "Student registration"
                   );
                 }}
@@ -1070,9 +1165,16 @@ function App() {
                 className="mt-6 space-y-4"
                 onSubmit={(event) => {
                   event.preventDefault();
+                  const payload = { ...companyRegister, role: "company" };
+                  const validationError = validateRegistration(payload);
+                  if (validationError) {
+                    setAuthMessage("");
+                    setAuthError(validationError);
+                    return;
+                  }
                   handleAuth(
                     "register",
-                    { ...companyRegister, role: "company" },
+                    payload,
                     "Company registration"
                   );
                 }}
@@ -1236,7 +1338,11 @@ function App() {
                   Role
                 </p>
                 <p className="mt-2 text-base font-semibold text-slate-900">
-                  {user.role === "company" ? "Company" : "Student"}
+                  {user.role === "admin"
+                    ? "Admin"
+                    : user.role === "company"
+                      ? "Company"
+                      : "Student"}
                 </p>
               </div>
               <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
@@ -1244,9 +1350,11 @@ function App() {
                   Next step
                 </p>
                 <p className="mt-2 text-base font-semibold text-slate-900">
-                  {user.role === "company"
-                    ? "Post your first internship"
-                    : "Complete your profile skills"}
+                  {user.role === "admin"
+                    ? "Manage the platform and update your profile links"
+                    : user.role === "company"
+                      ? "Post your first internship"
+                      : "Complete your profile skills"}
                 </p>
               </div>
               <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
@@ -1690,26 +1798,17 @@ function App() {
           )}
         </section>
 
-        <main className="order-1 grid gap-6 lg:grid-cols-[320px,1fr] lg:items-start">
-          <aside className="self-start rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:sticky lg:top-6">
-            {user && (
-              <div id="profile-panel" className="mb-6 rounded-2xl border border-slate-100 bg-slate-50 p-4">
-                <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                    Navigation
-                  </p>
-                  <div className="mt-3 flex flex-col gap-2">
-                    {sidebarLinks.map((link) => (
-                      <a
-                        key={link.id}
-                        href={`#${link.id}`}
-                        className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 transition hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"
-                      >
-                        {link.label}
-                      </a>
-                    ))}
-                  </div>
-                </div>
+        <main className="order-1 space-y-6">
+          <Sidebar
+            user={user}
+            avatarSrc={isEditingProfile ? profileDraft?.avatarDataUrl : user?.avatarDataUrl}
+            getInitials={getInitials}
+            links={sidebarLinks}
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            onLogout={handleLogout}
+          >
+            <div id="profile-panel" className="rounded-2xl border border-slate-200 bg-white p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-4">
                     <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-brand-100 text-base font-semibold text-brand-700">
@@ -2147,9 +2246,18 @@ function App() {
                   </>
                 )}
               </div>
-            )}
+          </Sidebar>
+
+          <section
+            id="student-profile-panel"
+            className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
+          >
             <h2 className="text-lg font-semibold text-slate-900">
-              {user?.role === "company" ? "Candidate Profiles" : "Student Profile"}
+              {user?.role === "company"
+                ? "Candidate Profiles"
+                : user?.role === "admin"
+                  ? "Admin Profile"
+                  : "Student Profile"}
             </h2>
             <label className="mt-4 flex flex-col gap-2 text-sm font-semibold text-slate-600">
               {user?.role === "company" ? "Select candidate" : "Select student"}
@@ -2158,11 +2266,17 @@ function App() {
                 value={selectedStudentId}
                 onChange={(event) => setSelectedStudentId(event.target.value)}
               >
-                {students.map((student) => (
-                  <option key={student.id} value={student.id}>
-                    {student.name}
+                {filteredStudents.length ? (
+                  filteredStudents.map((student) => (
+                    <option key={student.id} value={student.id}>
+                      {student.name}
+                    </option>
+                  ))
+                ) : (
+                  <option value={selectedStudentId}>
+                    No student matches your search
                   </option>
-                ))}
+                )}
               </select>
             </label>
 
@@ -2184,6 +2298,36 @@ function App() {
                   <p className="text-sm text-slate-500">
                     {matchData.student.location}
                   </p>
+                </div>
+
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-700">Portfolio Links</h3>
+                  <div className="mt-2 flex flex-wrap gap-2 text-xs font-semibold text-brand-600">
+                    {[
+                      { key: "linkedin", label: "LinkedIn" },
+                      { key: "github", label: "GitHub" },
+                      { key: "portfolio", label: "Portfolio" },
+                      { key: "behance", label: "Behance" },
+                      { key: "dribbble", label: "Dribbble" },
+                      { key: "x", label: "X" }
+                    ]
+                      .filter((link) => matchData.student.profileLinks?.[link.key])
+                      .map((link) => (
+                        <a
+                          key={link.key}
+                          href={matchData.student.profileLinks?.[link.key]}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-full border border-brand-100 bg-brand-50 px-3 py-1"
+                        >
+                          {link.label}
+                        </a>
+                      ))}
+                    {!matchData.student.profileLinks ||
+                    Object.values(matchData.student.profileLinks || {}).every((value) => !value) ? (
+                      <span className="text-slate-400">No platform links added.</span>
+                    ) : null}
+                  </div>
                 </div>
 
                 <div>
@@ -2254,7 +2398,7 @@ function App() {
             {error && (
               <p className="mt-6 text-sm font-semibold text-rose-600">{error}</p>
             )}
-          </aside>
+          </section>
 
           <section
             id="matches-panel"
@@ -2274,8 +2418,13 @@ function App() {
             {!loading && matchData?.matches?.length === 0 && (
               <p className="mt-4 text-sm text-slate-500">No matches found.</p>
             )}
+            {!loading && normalizedSearchQuery && filteredMatches.length === 0 ? (
+              <p className="mt-4 text-sm text-slate-500">
+                No jobs match "{searchQuery}".
+              </p>
+            ) : null}
             <div className="mt-4 grid gap-4">
-              {matchData?.matches?.map((match) => (
+              {filteredMatches.map((match) => (
                 <article
                   key={match.job.id}
                   className="rounded-2xl border border-slate-100 bg-slate-50/60 p-5 transition hover:border-brand-200 hover:bg-white"
