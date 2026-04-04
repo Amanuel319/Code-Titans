@@ -295,6 +295,342 @@ const calculateMatch = (student, job) => {
   };
 };
 
+const buildPromptKeywords = (prompt = "") =>
+  Array.from(
+    new Set(
+      String(prompt || "")
+        .split(/[^a-zA-Z0-9+#.]+/)
+        .map(normalize)
+        .filter((keyword) => keyword.length > 1)
+    )
+  );
+
+const buildAssistantRecommendation = (studentUser, company, companyJobs, prompt = "") => {
+  const companyName = company.companyName || company.name || "Company";
+  const studentSkills = uniqueSkills(studentUser.selectedSkills || []);
+  const promptKeywords = buildPromptKeywords(prompt);
+  const companySkills = Array.from(
+    new Set(companyJobs.flatMap((job) => job.skills || []).filter(Boolean))
+  );
+  const matchedSkills = companySkills.filter((skill) =>
+    studentSkills.includes(normalize(skill))
+  );
+  const missingSkills = companySkills
+    .filter((skill) => !studentSkills.includes(normalize(skill)))
+    .slice(0, 4);
+
+  const searchableText = [
+    companyName,
+    company.location,
+    ...companyJobs.flatMap((job) => [
+      job.title,
+      job.location,
+      job.type,
+      job.description,
+      ...(job.skills || []),
+      ...(job.majors || [])
+    ])
+  ]
+    .join(" ")
+    .toLowerCase();
+
+  const promptMatches = promptKeywords.filter((keyword) =>
+    searchableText.includes(keyword)
+  );
+  const majorMatches = companyJobs.filter((job) =>
+    (job.majors || []).some(
+      (major) => normalize(major) === normalize(studentUser.major)
+    )
+  );
+  const locationMatches = companyJobs.filter((job) => {
+    const jobLocation = normalize(job.location);
+    const studentLocation = normalize(studentUser.location);
+    return (
+      jobLocation === "remote" ||
+      (studentLocation && jobLocation.includes(studentLocation)) ||
+      normalize(company.location).includes(studentLocation)
+    );
+  });
+
+  const score = Math.min(
+    99,
+    12 +
+      companyJobs.length * 14 +
+      matchedSkills.length * 12 +
+      majorMatches.length * 10 +
+      (locationMatches.length ? 8 : 0) +
+      promptMatches.length * 6 +
+      (hasAtLeastOneProfileLink(company.profileLinks) ? 4 : 0)
+  );
+
+  const suggestedJobs = companyJobs
+    .map((job) => {
+      const jobMatchedSkills = (job.skills || []).filter((skill) =>
+        studentSkills.includes(normalize(skill))
+      );
+      const jobPromptHits = promptKeywords.filter((keyword) =>
+        [
+          job.title,
+          job.location,
+          job.type,
+          job.description,
+          ...(job.skills || []),
+          ...(job.majors || [])
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(keyword)
+      );
+
+      const jobScore =
+        jobMatchedSkills.length * 12 +
+        jobPromptHits.length * 5 +
+        ((job.majors || []).some(
+          (major) => normalize(major) === normalize(studentUser.major)
+        )
+          ? 10
+          : 0) +
+        (normalize(job.location) === "remote" ||
+        normalize(job.location).includes(normalize(studentUser.location))
+          ? 6
+          : 0);
+
+      return {
+        id: job.id,
+        title: job.title,
+        type: job.type,
+        location: job.location,
+        matchedSkills: jobMatchedSkills.slice(0, 3),
+        score: jobScore
+      };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 2);
+
+  const reasons = [];
+  if (matchedSkills.length) {
+    reasons.push(`Your profile already matches ${matchedSkills.slice(0, 3).join(", ")}.`);
+  }
+  if (companyJobs.length) {
+    reasons.push(
+      `${companyName} currently has ${companyJobs.length} registered job${
+        companyJobs.length === 1 ? "" : "s"
+      }.`
+    );
+  } else {
+    reasons.push(`${companyName} is registered, but has not posted a job yet.`);
+  }
+  if (majorMatches.length) {
+    reasons.push("Some open roles align with your major.");
+  }
+  if (locationMatches.length) {
+    reasons.push("Location preference looks favorable for you.");
+  }
+  if (promptMatches.length) {
+    reasons.push(`Your request matches ${promptMatches.slice(0, 3).join(", ")}.`);
+  }
+  if (!reasons.length) {
+    reasons.push("This company is registered on the platform and ready to discover.");
+  }
+
+  return {
+    companyUserId: String(company._id),
+    companyName,
+    location: company.location || "Unknown",
+    profileLinks: buildProfileLinks(company.profileLinks || {}),
+    activeJobs: companyJobs.length,
+    matchedSkills: matchedSkills.slice(0, 4),
+    missingSkills,
+    suggestedJobs,
+    reason: reasons[0],
+    reasons,
+    score
+  };
+};
+
+const inferAssistantIntent = (prompt = "") => {
+  const text = normalize(prompt);
+
+  return {
+    asksRemote:
+      text.includes("remote") ||
+      text.includes("online") ||
+      text.includes("work from home"),
+    asksSkills:
+      text.includes("skill") ||
+      text.includes("stack") ||
+      text.includes("technology") ||
+      text.includes("tech"),
+    asksMajor:
+      text.includes("major") ||
+      text.includes("department") ||
+      text.includes("field"),
+    asksLinks:
+      text.includes("link") ||
+      text.includes("github") ||
+      text.includes("linkedin") ||
+      text.includes("portfolio") ||
+      text.includes("behance") ||
+      text.includes("dribbble"),
+    asksImprove:
+      text.includes("improve") ||
+      text.includes("better") ||
+      text.includes("increase") ||
+      text.includes("missing") ||
+      text.includes("learn"),
+    asksJobs:
+      text.includes("job") ||
+      text.includes("opening") ||
+      text.includes("role") ||
+      text.includes("position") ||
+      text.includes("vacancy"),
+    asksLocation:
+      text.includes("location") ||
+      text.includes("city") ||
+      text.includes("where"),
+    asksBest:
+      text.includes("best") ||
+      text.includes("top") ||
+      text.includes("recommend") ||
+      text.includes("match") ||
+      text.includes("fit") ||
+      text.includes("suit")
+  };
+};
+
+const buildAssistantAnswer = (studentUser, prompt, recommendations, quickTips) => {
+  if (!recommendations.length) {
+    return "I could not find any registered companies yet. Ask again after companies register or post jobs.";
+  }
+
+  const intent = inferAssistantIntent(prompt);
+  const topCompany = recommendations[0];
+  const remoteCompanies = recommendations.filter(
+    (company) =>
+      normalize(company.location) === "remote" ||
+      company.suggestedJobs.some((job) => normalize(job.location) === "remote")
+  );
+  const companiesWithLinks = recommendations.filter((company) =>
+    hasAtLeastOneProfileLink(company.profileLinks)
+  );
+  const companiesWithJobs = recommendations.filter((company) => company.activeJobs > 0);
+
+  const sentences = [];
+
+  if (!String(prompt || "").trim()) {
+    sentences.push(
+      `Based on your current profile, ${topCompany.companyName} is your strongest company match right now.`
+    );
+    if (recommendations[1]) {
+      sentences.push(
+        `You should also look at ${recommendations[1].companyName} as another registered option.`
+      );
+    }
+  } else {
+    sentences.push(`I understood your question as: "${String(prompt).trim()}".`);
+  }
+
+  if (intent.asksRemote) {
+    if (remoteCompanies.length) {
+      sentences.push(
+        `For remote-friendly options, I recommend ${remoteCompanies
+          .slice(0, 3)
+          .map((company) => company.companyName)
+          .join(", ")}.`
+      );
+    } else {
+      sentences.push("I do not see a strong remote company match right now from registered companies.");
+    }
+  }
+
+  if (intent.asksLinks) {
+    if (companiesWithLinks.length) {
+      sentences.push(
+        `Companies with visible public links include ${companiesWithLinks
+          .slice(0, 3)
+          .map((company) => company.companyName)
+          .join(", ")}.`
+      );
+    } else {
+      sentences.push("Most registered companies have not added portfolio or social links yet.");
+    }
+  }
+
+  if (intent.asksJobs) {
+    if (companiesWithJobs.length) {
+      const bestJobCompany = companiesWithJobs[0];
+      const topJob = bestJobCompany.suggestedJobs[0];
+      if (topJob) {
+        sentences.push(
+          `${bestJobCompany.companyName} has a good job for you: ${topJob.title} in ${topJob.location}.`
+        );
+      } else {
+        sentences.push(
+          `Companies like ${companiesWithJobs
+            .slice(0, 3)
+            .map((company) => company.companyName)
+            .join(", ")} currently have posted jobs.`
+        );
+      }
+    } else {
+      sentences.push("The registered companies are visible, but most have not posted jobs yet.");
+    }
+  }
+
+  if (intent.asksSkills) {
+    if (topCompany.matchedSkills.length) {
+      sentences.push(
+        `${topCompany.companyName} matches your current skills in ${topCompany.matchedSkills.join(", ")}.`
+      );
+    } else {
+      sentences.push(
+        `${topCompany.companyName} is still a useful lead, but your skill overlap is not strong yet.`
+      );
+    }
+  }
+
+  if (intent.asksMajor) {
+    sentences.push(
+      `Your major is ${studentUser.major || "not set"}, and ${topCompany.companyName} is currently the best aligned company from the registered list.`
+    );
+  }
+
+  if (intent.asksLocation) {
+    sentences.push(
+      `${topCompany.companyName} is located in ${topCompany.location || "an unspecified location"}.`
+    );
+  }
+
+  if (intent.asksImprove) {
+    if (quickTips.length) {
+      sentences.push(quickTips.join(" "));
+    } else {
+      sentences.push("Keep your skills, documents, and portfolio links updated to improve your matches.");
+    }
+  }
+
+  if (
+    !intent.asksRemote &&
+    !intent.asksLinks &&
+    !intent.asksJobs &&
+    !intent.asksSkills &&
+    !intent.asksMajor &&
+    !intent.asksLocation &&
+    !intent.asksImprove
+  ) {
+    sentences.push(
+      `My top recommendation is ${topCompany.companyName} because ${topCompany.reason.toLowerCase()}`
+    );
+    if (topCompany.suggestedJobs[0]) {
+      sentences.push(
+        `The best job from that company for you is ${topCompany.suggestedJobs[0].title}.`
+      );
+    }
+  }
+
+  return sentences.join(" ");
+};
+
 app.get("/api/health", (req, res) => {
   const state = mongoose.connection.readyState;
   const status = state === 1 ? "connected" : "disconnected";
@@ -881,6 +1217,76 @@ app.get("/api/student/requests", authenticate, requireRole("student"), async (re
     res.json(requests);
   } catch (error) {
     res.status(500).json({ error: "Unable to load student requests." });
+  }
+});
+
+app.post("/api/student/assistant", authenticate, requireRole("student"), async (req, res) => {
+  try {
+    const { prompt = "" } = req.body || {};
+    const studentUser = await User.findById(req.user.userId).lean();
+    if (!studentUser) {
+      res.status(404).json({ error: "Student not found." });
+      return;
+    }
+
+    const [companies, jobs] = await Promise.all([
+      User.find({ role: "company" }).sort({ createdAt: -1 }).lean(),
+      Job.find().lean()
+    ]);
+
+    const recommendations = companies
+      .map((company) => {
+        const companyJobs = jobs.filter(
+          (job) =>
+            String(job.companyUserId || "") === String(company._id) ||
+            normalize(job.company) === normalize(company.companyName || company.name)
+        );
+
+        return buildAssistantRecommendation(studentUser, company, companyJobs, prompt);
+      })
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          b.activeJobs - a.activeJobs ||
+          a.companyName.localeCompare(b.companyName)
+      )
+      .slice(0, 6);
+
+    const quickTips = Array.from(
+      new Set(recommendations.flatMap((company) => company.missingSkills))
+    )
+      .slice(0, 3)
+      .map((skill) => `Add ${skill} to improve more company matches.`);
+
+    res.json({
+      prompt,
+      registeredCompanies: companies.length,
+      summary: recommendations.length
+        ? `I found ${companies.length} registered companies. Top options for you are ${recommendations
+            .slice(0, 3)
+            .map((company) => company.companyName)
+            .join(", ")}.`
+        : "No registered companies are available yet.",
+      quickTips: quickTips.length
+        ? quickTips
+        : ["Keep your skills and portfolio links updated to improve recommendations."],
+      answer: buildAssistantAnswer(
+        studentUser,
+        prompt,
+        recommendations,
+        quickTips.length
+          ? quickTips
+          : ["Keep your skills, documents, and links updated to improve recommendations."]
+      ),
+      followUps: [
+        "Which company matches my skills best?",
+        "Show me companies with posted jobs.",
+        "How can I improve my chances?"
+      ],
+      recommendations
+    });
+  } catch (error) {
+    res.status(500).json({ error: "Unable to load AI assistant." });
   }
 });
 

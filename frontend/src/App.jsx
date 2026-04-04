@@ -99,6 +99,12 @@ function App() {
     skills: "",
     description: ""
   });
+  const [assistantPrompt, setAssistantPrompt] = useState("");
+  const [assistantResult, setAssistantResult] = useState(null);
+  const [assistantLoading, setAssistantLoading] = useState(false);
+  const [assistantError, setAssistantError] = useState("");
+  const [assistantPanelOpen, setAssistantPanelOpen] = useState(false);
+  const [assistantConversation, setAssistantConversation] = useState([]);
 
   const sidebarLinks = [
     { id: "dashboard-panel", label: "Dashboard" },
@@ -358,6 +364,11 @@ function App() {
     setJobRequests([]);
     setStudentRequests([]);
     setAdminOverview(null);
+    setAssistantPrompt("");
+    setAssistantResult(null);
+    setAssistantError("");
+    setAssistantPanelOpen(false);
+    setAssistantConversation([]);
   };
 
   const toggleSkillSelection = (currentSkills, skill) =>
@@ -559,6 +570,66 @@ function App() {
     }
   };
 
+  const loadStudentAssistant = async (
+    promptOverride = assistantPrompt,
+    { appendConversation = true, openPanel = true } = {}
+  ) => {
+    try {
+      setAssistantLoading(true);
+      setAssistantError("");
+      if (openPanel) {
+        setAssistantPanelOpen(true);
+      }
+      const token = localStorage.getItem("careerNavigatorToken");
+      if (!token) {
+        throw new Error("Login required.");
+      }
+      const promptText = String(promptOverride || "").trim();
+      const response = await fetch(`${apiBase}/student/assistant`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ prompt: promptText })
+      });
+      const data = await parseJsonResponse(response);
+      if (!response.ok) {
+        throw new Error(data?.error || "Unable to load AI assistant.");
+      }
+      setAssistantResult(data);
+      if (appendConversation) {
+        const askedPrompt =
+          promptText || "Show me the best registered companies for my profile.";
+        setAssistantConversation((prev) => [
+          ...prev,
+          {
+            id: `user-${Date.now()}`,
+            role: "user",
+            content: askedPrompt
+          },
+          {
+            id: `assistant-${Date.now() + 1}`,
+            role: "assistant",
+            content: data.answer || data.summary || "I found some company recommendations for you.",
+            summary: data.summary || "",
+            quickTips: data.quickTips || [],
+            followUps: data.followUps || []
+          }
+        ]);
+        setAssistantPrompt("");
+      }
+    } catch (err) {
+      setAssistantError(
+        err.message === "Invalid server response."
+          ? "AI assistant is unavailable right now. Restart the backend server and try again."
+          : err.message || "Unable to load AI assistant."
+      );
+    } finally {
+      setAssistantLoading(false);
+    }
+  };
+
   const updateRequestStatus = async (requestId, status) => {
     try {
       setAuthMessage("");
@@ -625,6 +696,25 @@ function App() {
     loadMatches();
   }, [selectedStudentId]);
 
+  useEffect(() => {
+    if (!user || user.role !== "student" || !apiBase) {
+      setAssistantResult(null);
+      setAssistantError("");
+      setAssistantConversation([]);
+      return;
+    }
+
+    setAssistantConversation([
+      {
+        id: "assistant-welcome",
+        role: "assistant",
+        content:
+          "Hi, I can help you find registered companies, explain your best matches, and suggest what to improve next."
+      }
+    ]);
+    loadStudentAssistant("", { appendConversation: false, openPanel: false });
+  }, [user, apiBase]);
+
   const stats = useMemo(() => {
     if (!matchData?.matches?.length) {
       return { averageScore: 0, totalJobs: 0 };
@@ -679,6 +769,13 @@ function App() {
   const adminUsers = adminOverview?.users || [];
   const adminStudents = adminOverview?.students || [];
   const adminCompanies = adminUsers.filter((item) => item.role === "company");
+  const assistantRecommendations = assistantResult?.recommendations || [];
+  const assistantHighlights = assistantRecommendations.slice(0, 2);
+  const assistantQuickPrompts = [
+    "Find remote companies for my profile",
+    "Show companies that match my skills",
+    "Which registered companies fit my major?"
+  ];
 
   return (
     <div className="min-h-screen">
@@ -2503,10 +2600,39 @@ function App() {
           id="ai-matching-panel"
           className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
         >
-          <h2 className="text-lg font-semibold text-slate-900">
-            How the AI matching works
-          </h2>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold text-slate-900">
+              {user?.role === "student" ? "AI Company Assistant" : "How the AI matching works"}
+            </h2>
+            <span className="rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
+              Registered company support
+            </span>
+          </div>
+
+          {user?.role === "student" && (
+            <div className="mt-4 rounded-2xl border border-brand-100 bg-gradient-to-r from-brand-50 via-white to-slate-50 p-5 shadow-sm">
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">
+                    Your AI assistant now lives in the floating chat button.
+                  </p>
+                  <p className="mt-1 text-sm text-slate-600">
+                    Click the glowing helper in the bottom-right corner to ask
+                    questions and open the conversation panel.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAssistantPanelOpen(true)}
+                  className="rounded-full bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
+                >
+                  Open assistant
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {
                 title: "Collect profiles",
@@ -2538,6 +2664,239 @@ function App() {
           </div>
         </section>
           </>
+        )}
+
+        {user?.role === "student" && (
+          <div className="fixed bottom-6 right-6 z-50 flex max-w-[calc(100vw-2rem)] flex-col items-end gap-3">
+            {!assistantPanelOpen && (
+              <div className="max-w-xs rounded-2xl border border-white/60 bg-white/95 px-4 py-3 text-sm text-slate-600 shadow-xl backdrop-blur">
+                <p className="font-semibold text-slate-900">Ask Career AI</p>
+                <p className="mt-1 text-xs leading-5 text-slate-500">
+                  Get company advice, job suggestions, and profile tips.
+                </p>
+              </div>
+            )}
+
+            {assistantPanelOpen && (
+              <div className="w-[min(92vw,28rem)] overflow-hidden rounded-[28px] border border-slate-200 bg-white/95 shadow-2xl backdrop-blur">
+                <div className="bg-gradient-to-r from-slate-950 via-slate-900 to-brand-700 px-5 py-4 text-white">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.25em] text-brand-100">
+                        Career AI
+                      </p>
+                      <h3 className="mt-1 text-lg font-semibold">
+                        Your company assistant
+                      </h3>
+                      <p className="mt-1 text-xs text-slate-200">
+                        Ask about matches, jobs, skills, and next steps.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAssistantPanelOpen(false)}
+                      className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold text-white transition hover:bg-white/20"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+
+                <div className="max-h-[28rem] space-y-4 overflow-y-auto bg-gradient-to-b from-slate-50 to-white px-4 py-4">
+                  {assistantConversation.map((message) => (
+                    <div
+                      key={message.id}
+                      className={`flex ${
+                        message.role === "user" ? "justify-end" : "justify-start"
+                      }`}
+                    >
+                      <div
+                        className={`max-w-[85%] rounded-3xl px-4 py-3 text-sm shadow-sm ${
+                          message.role === "user"
+                            ? "rounded-br-md bg-slate-900 text-white"
+                            : "rounded-bl-md border border-slate-200 bg-white text-slate-700"
+                        }`}
+                      >
+                        <p className="leading-6">{message.content}</p>
+                        {message.role === "assistant" && message.quickTips?.length ? (
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {message.quickTips.map((tip) => (
+                              <span
+                                key={`${message.id}-${tip}`}
+                                className="rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-semibold text-brand-700"
+                              >
+                                {tip}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                        {message.role === "assistant" && message.followUps?.length ? (
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {message.followUps.map((prompt) => (
+                              <button
+                                key={`${message.id}-${prompt}`}
+                                type="button"
+                                onClick={() => {
+                                  setAssistantPrompt(prompt);
+                                  loadStudentAssistant(prompt);
+                                }}
+                                className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"
+                              >
+                                {prompt}
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+
+                  {assistantLoading && (
+                    <div className="flex justify-start">
+                      <div className="rounded-3xl rounded-bl-md border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500 shadow-sm">
+                        Thinking about your best company matches...
+                      </div>
+                    </div>
+                  )}
+
+                  {assistantError ? (
+                    <div className="rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-600">
+                      {assistantError}
+                    </div>
+                  ) : null}
+
+                  {assistantResult ? (
+                    <div className="space-y-3">
+                      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                          Live insight
+                        </p>
+                        <p className="mt-2 text-sm leading-6 text-slate-700">
+                          {assistantResult.summary}
+                        </p>
+                      </div>
+
+                      <div className="grid gap-3">
+                        {assistantHighlights.map((company) => (
+                          <article
+                            key={company.companyUserId}
+                            className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-brand-200"
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div>
+                                <h4 className="text-sm font-semibold text-slate-900">
+                                  {company.companyName}
+                                </h4>
+                                <p className="mt-1 text-xs text-slate-500">
+                                  {company.location} · {company.activeJobs} active job
+                                  {company.activeJobs === 1 ? "" : "s"}
+                                </p>
+                              </div>
+                              <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700">
+                                {company.score}% fit
+                              </span>
+                            </div>
+
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              {company.matchedSkills.length ? (
+                                company.matchedSkills.map((skill) => (
+                                  <span
+                                    key={`${company.companyUserId}-${skill}`}
+                                    className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-700"
+                                  >
+                                    {skill}
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="text-xs text-slate-400">
+                                  Build more overlapping skills for this company.
+                                </span>
+                              )}
+                            </div>
+
+                            {company.suggestedJobs[0] ? (
+                              <div className="mt-3 rounded-2xl bg-slate-50 p-3">
+                                <div className="flex items-center justify-between gap-3">
+                                  <div>
+                                    <p className="text-sm font-semibold text-slate-900">
+                                      {company.suggestedJobs[0].title}
+                                    </p>
+                                    <p className="text-xs text-slate-500">
+                                      {company.suggestedJobs[0].location} · {company.suggestedJobs[0].type}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => requestJobIntro(company.suggestedJobs[0].id)}
+                                    className="rounded-full bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-brand-700"
+                                  >
+                                    Request intro
+                                  </button>
+                                </div>
+                              </div>
+                            ) : null}
+                          </article>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="border-t border-slate-200 bg-white px-4 py-4">
+                  <div className="flex gap-2 overflow-x-auto pb-2">
+                    {assistantQuickPrompts.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        onClick={() => {
+                          setAssistantPrompt(prompt);
+                          loadStudentAssistant(prompt);
+                        }}
+                        className="whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="mt-3 flex items-end gap-3">
+                    <textarea
+                      value={assistantPrompt}
+                      onChange={(event) => setAssistantPrompt(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && !event.shiftKey) {
+                          event.preventDefault();
+                          loadStudentAssistant(assistantPrompt);
+                        }
+                      }}
+                      placeholder="Ask Career AI anything about companies, skills, or jobs..."
+                      className="min-h-[72px] flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => loadStudentAssistant(assistantPrompt)}
+                      className="rounded-2xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
+                    >
+                      {assistantLoading ? "..." : "Send"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setAssistantPanelOpen((prev) => !prev)}
+              className={`group relative flex h-16 w-16 items-center justify-center rounded-full text-sm font-semibold text-white shadow-2xl transition hover:scale-105 ${
+                assistantPanelOpen
+                  ? "bg-slate-900"
+                  : "bg-gradient-to-br from-brand-500 via-violet-500 to-slate-900"
+              }`}
+            >
+              <span className="absolute inset-0 rounded-full bg-white/15 opacity-0 transition group-hover:opacity-100" />
+              <span className="relative z-10">AI</span>
+            </button>
+          </div>
         )}
       </div>
     </div>
