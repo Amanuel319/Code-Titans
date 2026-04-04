@@ -262,6 +262,19 @@ const hydrateStudentProfileLinks = async (student) => {
   };
 };
 
+const hydrateRequestStudentLinks = async (request) => {
+  if (!request) return request;
+
+  const linkedStudent = await User.findById(request.studentUserId)
+    .select("profileLinks")
+    .lean();
+
+  return {
+    ...request,
+    studentProfileLinks: buildProfileLinks(linkedStudent?.profileLinks || {})
+  };
+};
+
 const calculateMatch = (student, job) => {
   const studentSkills = uniqueSkills(student.skills);
   const jobSkills = uniqueSkills(job.skills);
@@ -1201,7 +1214,8 @@ app.get("/api/company/requests", authenticate, requireRole("company", "admin"), 
         ? {}
         : { companyUserId: String(req.user.userId) };
     const requests = await JobRequest.find(filter).sort({ createdAt: -1 }).lean();
-    res.json(requests);
+    const hydratedRequests = await Promise.all(requests.map(hydrateRequestStudentLinks));
+    res.json(hydratedRequests);
   } catch (error) {
     res.status(500).json({ error: "Unable to load requests." });
   }
@@ -1214,7 +1228,8 @@ app.get("/api/student/requests", authenticate, requireRole("student"), async (re
     })
       .sort({ createdAt: -1 })
       .lean();
-    res.json(requests);
+    const hydratedRequests = await Promise.all(requests.map(hydrateRequestStudentLinks));
+    res.json(hydratedRequests);
   } catch (error) {
     res.status(500).json({ error: "Unable to load student requests." });
   }
@@ -1335,8 +1350,9 @@ app.get("/api/admin/overview", authenticate, requireRole("admin"), async (req, r
     ]);
 
     const hydratedStudents = await Promise.all(students.map(hydrateStudentProfileLinks));
+    const hydratedRequests = await Promise.all(requests.map(hydrateRequestStudentLinks));
 
-    res.json({ users, students: hydratedStudents, companyJobs, requests });
+    res.json({ users, students: hydratedStudents, companyJobs, requests: hydratedRequests });
   } catch (error) {
     res.status(500).json({ error: "Unable to load admin overview." });
   }

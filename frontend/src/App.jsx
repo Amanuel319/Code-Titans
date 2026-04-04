@@ -697,6 +697,18 @@ function App() {
   }, [selectedStudentId]);
 
   useEffect(() => {
+    if (!user || user.role !== "student" || !students.length) return;
+
+    const ownStudentProfile = students.find(
+      (student) => String(student.userId || "") === String(user.id || "")
+    );
+
+    if (ownStudentProfile && ownStudentProfile.id !== selectedStudentId) {
+      setSelectedStudentId(ownStudentProfile.id);
+    }
+  }, [user, students, selectedStudentId]);
+
+  useEffect(() => {
     if (!user || user.role !== "student" || !apiBase) {
       setAssistantResult(null);
       setAssistantError("");
@@ -1656,6 +1668,32 @@ function App() {
                           {request.studentName}
                         </p>
                         <p className="text-slate-500">{request.studentEmail}</p>
+                        <div className="mt-2 flex flex-wrap gap-2 text-xs font-semibold text-brand-600">
+                          {[
+                            { key: "linkedin", label: "LinkedIn" },
+                            { key: "github", label: "GitHub" },
+                            { key: "portfolio", label: "Portfolio" },
+                            { key: "behance", label: "Behance" },
+                            { key: "dribbble", label: "Dribbble" },
+                            { key: "x", label: "X" }
+                          ]
+                            .filter((link) => request.studentProfileLinks?.[link.key])
+                            .map((link) => (
+                              <a
+                                key={`${request._id}-${link.key}`}
+                                href={request.studentProfileLinks?.[link.key]}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="rounded-full border border-brand-100 bg-brand-50 px-2 py-1 transition hover:border-brand-200 hover:bg-brand-100"
+                              >
+                                {link.label}
+                              </a>
+                            ))}
+                          {!request.studentProfileLinks ||
+                          Object.values(request.studentProfileLinks || {}).every((value) => !value) ? (
+                            <span className="text-slate-400">No portfolio links added.</span>
+                          ) : null}
+                        </div>
                         <p className="mt-1 text-slate-500">
                           Job: {request.jobTitle || request.jobId}
                         </p>
@@ -1875,6 +1913,32 @@ function App() {
                           <p className="text-slate-500">
                             {request.studentEmail} · {request.companyName}
                           </p>
+                        <div className="mt-2 flex flex-wrap gap-2 text-xs font-semibold text-brand-600">
+                          {[
+                            { key: "linkedin", label: "LinkedIn" },
+                            { key: "github", label: "GitHub" },
+                            { key: "portfolio", label: "Portfolio" },
+                            { key: "behance", label: "Behance" },
+                            { key: "dribbble", label: "Dribbble" },
+                            { key: "x", label: "X" }
+                          ]
+                            .filter((link) => request.studentProfileLinks?.[link.key])
+                            .map((link) => (
+                              <a
+                                key={`${request._id}-${link.key}`}
+                                href={request.studentProfileLinks?.[link.key]}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="rounded-full border border-brand-100 bg-brand-50 px-2 py-1"
+                              >
+                                {link.label}
+                              </a>
+                            ))}
+                          {!request.studentProfileLinks ||
+                          Object.values(request.studentProfileLinks || {}).every((value) => !value) ? (
+                            <span className="text-slate-400">No portfolio links added.</span>
+                          ) : null}
+                        </div>
                         <p className="mt-1 text-slate-500">
                           Job: {request.jobTitle || request.jobId}
                         </p>
@@ -2356,26 +2420,32 @@ function App() {
                   ? "Admin Profile"
                   : "Student Profile"}
             </h2>
-            <label className="mt-4 flex flex-col gap-2 text-sm font-semibold text-slate-600">
-              {user?.role === "company" ? "Select candidate" : "Select student"}
-              <select
-                className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
-                value={selectedStudentId}
-                onChange={(event) => setSelectedStudentId(event.target.value)}
-              >
-                {filteredStudents.length ? (
-                  filteredStudents.map((student) => (
-                    <option key={student.id} value={student.id}>
-                      {student.name}
+            {user?.role !== "student" ? (
+              <label className="mt-4 flex flex-col gap-2 text-sm font-semibold text-slate-600">
+                {user?.role === "company" ? "Select candidate" : "Select student"}
+                <select
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                  value={selectedStudentId}
+                  onChange={(event) => setSelectedStudentId(event.target.value)}
+                >
+                  {filteredStudents.length ? (
+                    filteredStudents.map((student) => (
+                      <option key={student.id} value={student.id}>
+                        {student.name}
+                      </option>
+                    ))
+                  ) : (
+                    <option value={selectedStudentId}>
+                      No student matches your search
                     </option>
-                  ))
-                ) : (
-                  <option value={selectedStudentId}>
-                    No student matches your search
-                  </option>
-                )}
-              </select>
-            </label>
+                  )}
+                </select>
+              </label>
+            ) : (
+              <div className="mt-4 rounded-xl border border-brand-100 bg-brand-50 px-4 py-3 text-sm font-semibold text-brand-700">
+                Logged in as student: your profile is shown automatically.
+              </div>
+            )}
 
             {matchData?.student && (
               <div className="mt-6 space-y-5">
