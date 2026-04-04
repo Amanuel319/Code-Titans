@@ -24,9 +24,13 @@ const MONGO_URI =
   fileConfig.mongoUri ||
   "mongodb://127.0.0.1:27017/career_navigator";
 const JWT_SECRET = process.env.JWT_SECRET || "career_navigator_dev_secret";
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@abc12";
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
+const ADMIN_NAME = process.env.ADMIN_NAME || "Platform Admin";
+const DEMO_COMPANY_PASSWORD = process.env.DEMO_COMPANY_PASSWORD || "company123";
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "8mb" }));
 
 const studentSeed = [
   {
@@ -65,7 +69,7 @@ const jobSeed = [
   {
     id: "job-101",
     title: "Frontend Intern",
-    company: "BlueWave Tech",
+    company: "Company A",
     location: "Bahir Dar",
     type: "Internship",
     deadline: "2026-04-20",
@@ -77,7 +81,7 @@ const jobSeed = [
   {
     id: "job-102",
     title: "Data Analyst Intern",
-    company: "Nile Insights",
+    company: "Company B",
     location: "Bahir Dar",
     type: "Internship",
     deadline: "2026-04-25",
@@ -88,7 +92,7 @@ const jobSeed = [
   {
     id: "job-103",
     title: "Backend Intern",
-    company: "EthioCloud",
+    company: "Company C",
     location: "Addis Ababa",
     type: "Internship",
     deadline: "2026-04-22",
@@ -99,7 +103,7 @@ const jobSeed = [
   {
     id: "job-104",
     title: "AI Research Assistant",
-    company: "Campus Lab",
+    company: "Company D",
     location: "Remote",
     type: "Part-time",
     deadline: "2026-05-01",
@@ -109,8 +113,36 @@ const jobSeed = [
   }
 ];
 
+const demoCompanySeeds = [
+  {
+    name: "Company A Recruiter",
+    email: "companya@abc12",
+    companyName: "Company A",
+    location: "Bahir Dar"
+  },
+  {
+    name: "Company B Recruiter",
+    email: "companyb@abc12",
+    companyName: "Company B",
+    location: "Bahir Dar"
+  },
+  {
+    name: "Company C Recruiter",
+    email: "companyc@abc12",
+    companyName: "Company C",
+    location: "Addis Ababa"
+  },
+  {
+    name: "Company D Recruiter",
+    email: "companyd@abc12",
+    companyName: "Company D",
+    location: "Remote"
+  }
+];
+
 const StudentSchema = new mongoose.Schema(
   {
+    userId: { type: String },
     id: { type: String, required: true },
     name: { type: String, required: true },
     major: { type: String, required: true },
@@ -118,7 +150,10 @@ const StudentSchema = new mongoose.Schema(
     location: { type: String },
     skills: [{ type: String }],
     interests: [{ type: String }],
-    projects: [{ type: String }]
+    projects: [{ type: String }],
+    gpaDocumentDataUrl: { type: String },
+    projectDocumentDataUrl: { type: String },
+    selectedSkills: [{ type: String }]
   },
   { timestamps: true }
 );
@@ -128,6 +163,7 @@ const JobSchema = new mongoose.Schema(
     id: { type: String, required: true },
     title: { type: String, required: true },
     company: { type: String, required: true },
+    companyUserId: { type: String },
     location: { type: String },
     type: { type: String },
     deadline: { type: String },
@@ -141,20 +177,48 @@ const JobSchema = new mongoose.Schema(
 const Student = mongoose.model("Student", StudentSchema);
 const Job = mongoose.model("Job", JobSchema);
 
+const JobRequestSchema = new mongoose.Schema(
+  {
+    jobId: { type: String, required: true },
+    jobTitle: { type: String, required: true },
+    companyUserId: { type: String, required: true },
+    studentUserId: { type: String, required: true },
+    studentName: { type: String, required: true },
+    studentEmail: { type: String, required: true },
+    companyName: { type: String, required: true },
+    message: { type: String, default: "" },
+    status: { type: String, default: "pending" }
+  },
+  { timestamps: true }
+);
+
 const UserSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },
     email: { type: String, required: true, unique: true },
     passwordHash: { type: String, required: true },
-    role: { type: String, enum: ["student", "company"], required: true },
+    role: { type: String, enum: ["student", "company", "admin"], required: true },
     major: { type: String },
     companyName: { type: String },
-    location: { type: String }
+    location: { type: String },
+    avatarDataUrl: { type: String },
+    gpaDocumentDataUrl: { type: String },
+    projectDocumentDataUrl: { type: String },
+    selectedSkills: [{ type: String }],
+    profileLinks: {
+      linkedin: { type: String },
+      github: { type: String },
+      portfolio: { type: String },
+      behance: { type: String },
+      dribbble: { type: String },
+      x: { type: String }
+    }
   },
   { timestamps: true }
 );
 
 const User = mongoose.model("User", UserSchema);
+const JobRequest = mongoose.model("JobRequest", JobRequestSchema);
 
 const normalize = (value) =>
   String(value || "")
@@ -223,6 +287,14 @@ const authenticate = (req, res, next) => {
   }
 };
 
+const requireRole = (...roles) => (req, res, next) => {
+  if (!req.user || !roles.includes(req.user.role)) {
+    res.status(403).json({ error: "Forbidden." });
+    return;
+  }
+  next();
+};
+
 app.post("/api/auth/register", async (req, res) => {
   try {
     const {
@@ -232,7 +304,11 @@ app.post("/api/auth/register", async (req, res) => {
       role,
       major,
       companyName,
-      location
+      location,
+      profileLinks = {},
+      gpaDocumentDataUrl,
+      projectDocumentDataUrl,
+      selectedSkills = []
     } = req.body || {};
 
     if (!name || !email || !password || !role) {
@@ -259,21 +335,37 @@ app.post("/api/auth/register", async (req, res) => {
       role,
       major: role === "student" ? major || "" : undefined,
       companyName: role === "company" ? companyName || "" : undefined,
-      location: location || ""
+      location: location || "",
+      profileLinks: {
+        linkedin: profileLinks.linkedin || "",
+        github: profileLinks.github || "",
+        portfolio: profileLinks.portfolio || "",
+        behance: profileLinks.behance || "",
+        dribbble: profileLinks.dribbble || "",
+        x: profileLinks.x || ""
+      },
+      gpaDocumentDataUrl: role === "student" ? gpaDocumentDataUrl || "" : undefined,
+      projectDocumentDataUrl:
+        role === "student" ? projectDocumentDataUrl || "" : undefined,
+      selectedSkills: role === "student" ? selectedSkills : undefined
     });
 
     if (role === "student" && major) {
       const existingStudent = await Student.findOne({ name, major }).lean();
       if (!existingStudent) {
         await Student.create({
+          userId: String(user._id),
           id: `stu-${Date.now()}`,
           name,
           major,
           gpa: null,
           location: location || "Unknown",
-          skills: [],
+          skills: selectedSkills,
           interests: [],
-          projects: []
+          projects: projectDocumentDataUrl ? ["Project document uploaded"] : [],
+          gpaDocumentDataUrl: gpaDocumentDataUrl || "",
+          projectDocumentDataUrl: projectDocumentDataUrl || "",
+          selectedSkills
         });
       }
     }
@@ -353,10 +445,110 @@ app.get("/api/auth/me", authenticate, async (req, res) => {
       role: user.role,
       major: user.major,
       companyName: user.companyName,
-      location: user.location
+      location: user.location,
+      profileLinks: user.profileLinks || {},
+      avatarDataUrl: user.avatarDataUrl || "",
+      gpaDocumentDataUrl: user.gpaDocumentDataUrl || "",
+      projectDocumentDataUrl: user.projectDocumentDataUrl || "",
+      selectedSkills: user.selectedSkills || []
     });
   } catch (error) {
     res.status(500).json({ error: "Unable to load profile." });
+  }
+});
+
+app.put("/api/auth/profile", authenticate, async (req, res) => {
+  try {
+    const {
+      name,
+      major,
+      companyName,
+      location,
+      profileLinks = {},
+      avatarDataUrl,
+      gpaDocumentDataUrl,
+      projectDocumentDataUrl,
+      selectedSkills = []
+    } = req.body || {};
+
+    const update = {
+      name,
+      major,
+      companyName,
+      location,
+      profileLinks: {
+        linkedin: profileLinks.linkedin || "",
+        github: profileLinks.github || "",
+        portfolio: profileLinks.portfolio || "",
+        behance: profileLinks.behance || "",
+        dribbble: profileLinks.dribbble || "",
+        x: profileLinks.x || ""
+      }
+    };
+
+    if (typeof avatarDataUrl === "string") {
+      update.avatarDataUrl = avatarDataUrl;
+    }
+    if (typeof gpaDocumentDataUrl === "string") {
+      update.gpaDocumentDataUrl = gpaDocumentDataUrl;
+    }
+    if (typeof projectDocumentDataUrl === "string") {
+      update.projectDocumentDataUrl = projectDocumentDataUrl;
+    }
+    update.selectedSkills = selectedSkills;
+
+    const user = await User.findByIdAndUpdate(req.user.userId, update, {
+      new: true
+    }).lean();
+
+    if (!user) {
+      res.status(404).json({ error: "User not found." });
+      return;
+    }
+
+    if (user.role === "student") {
+      await Student.findOneAndUpdate(
+        { userId: String(req.user.userId) },
+        {
+          $set: {
+            userId: String(req.user.userId),
+            name: user.name,
+            major: user.major || "Undeclared",
+            location: user.location || "Unknown",
+            skills: user.selectedSkills || [],
+            gpaDocumentDataUrl: user.gpaDocumentDataUrl || "",
+            projectDocumentDataUrl: user.projectDocumentDataUrl || "",
+            selectedSkills: user.selectedSkills || [],
+            projects: user.projectDocumentDataUrl
+              ? ["Project document uploaded"]
+              : []
+          },
+          $setOnInsert: {
+            id: `stu-${Date.now()}`,
+            gpa: null,
+            interests: []
+          }
+        },
+        { upsert: true, new: true }
+      );
+    }
+
+    res.json({
+      id: user._id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      major: user.major,
+      companyName: user.companyName,
+      location: user.location,
+      profileLinks: user.profileLinks || {},
+      avatarDataUrl: user.avatarDataUrl || "",
+      gpaDocumentDataUrl: user.gpaDocumentDataUrl || "",
+      projectDocumentDataUrl: user.projectDocumentDataUrl || "",
+      selectedSkills: user.selectedSkills || []
+    });
+  } catch (error) {
+    res.status(500).json({ error: "Unable to update profile." });
   }
 });
 
@@ -480,6 +672,197 @@ app.post("/api/jobs", async (req, res) => {
   }
 });
 
+app.post("/api/company/jobs", authenticate, requireRole("company", "admin"), async (req, res) => {
+  try {
+    const {
+      title,
+      location,
+      type,
+      deadline,
+      majors = [],
+      skills = [],
+      description
+    } = req.body || {};
+
+    if (!title) {
+      res.status(400).json({ error: "Title is required." });
+      return;
+    }
+
+    const companyUser = await User.findById(req.user.userId).lean();
+    if (!companyUser) {
+      res.status(404).json({ error: "Company not found." });
+      return;
+    }
+
+    const newJob = await Job.create({
+      id: `job-${Date.now()}`,
+      title,
+      company: companyUser.companyName || companyUser.name,
+      companyUserId: String(companyUser._id),
+      location: location || companyUser.location || "Remote",
+      type: type || "Internship",
+      deadline: deadline || "TBD",
+      majors,
+      skills,
+      description: description || ""
+    });
+
+    res.status(201).json(newJob.toObject());
+  } catch (error) {
+    res.status(500).json({ error: "Unable to create company job." });
+  }
+});
+
+app.get("/api/company/jobs", authenticate, requireRole("company", "admin"), async (req, res) => {
+  try {
+    const filter =
+      req.user.role === "admin" ? {} : { companyUserId: String(req.user.userId) };
+    const jobs = await Job.find(filter).sort({ createdAt: -1 }).lean();
+    res.json(jobs);
+  } catch (error) {
+    res.status(500).json({ error: "Unable to load company jobs." });
+  }
+});
+
+app.post("/api/job-requests", authenticate, requireRole("student"), async (req, res) => {
+  try {
+    const { jobId, message = "" } = req.body || {};
+    if (!jobId) {
+      res.status(400).json({ error: "Job ID is required." });
+      return;
+    }
+
+    const job = await Job.findOne({ id: jobId }).lean();
+    if (!job) {
+      res.status(404).json({ error: "Job not found." });
+      return;
+    }
+
+    let companyUserId = job.companyUserId || "";
+    if (!companyUserId) {
+      const companyOwner = await User.findOne({
+        role: "company",
+        $or: [{ companyName: job.company }, { name: job.company }]
+      }).lean();
+      companyUserId = companyOwner ? String(companyOwner._id) : "";
+    }
+
+    if (!companyUserId) {
+      res.status(400).json({ error: "This job is not linked to a company account yet." });
+      return;
+    }
+
+    const studentUser = await User.findById(req.user.userId).lean();
+    if (!studentUser) {
+      res.status(404).json({ error: "Student not found." });
+      return;
+    }
+
+    const existingRequest = await JobRequest.findOne({
+      jobId,
+      studentUserId: String(studentUser._id)
+    }).lean();
+    if (existingRequest) {
+      res.status(409).json({ error: "You already requested this job." });
+      return;
+    }
+
+    const request = await JobRequest.create({
+      jobId,
+      jobTitle: job.title,
+      companyUserId,
+      studentUserId: String(studentUser._id),
+      studentName: studentUser.name,
+      studentEmail: studentUser.email,
+      companyName: job.company,
+      message,
+      status: "pending"
+    });
+
+    res.status(201).json(request.toObject());
+  } catch (error) {
+    console.error("Unable to create request:", error);
+    res.status(500).json({ error: "Unable to create request." });
+  }
+});
+
+app.get("/api/company/requests", authenticate, requireRole("company", "admin"), async (req, res) => {
+  try {
+    const filter =
+      req.user.role === "admin"
+        ? {}
+        : { companyUserId: String(req.user.userId) };
+    const requests = await JobRequest.find(filter).sort({ createdAt: -1 }).lean();
+    res.json(requests);
+  } catch (error) {
+    res.status(500).json({ error: "Unable to load requests." });
+  }
+});
+
+app.get("/api/student/requests", authenticate, requireRole("student"), async (req, res) => {
+  try {
+    const requests = await JobRequest.find({
+      studentUserId: String(req.user.userId)
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+    res.json(requests);
+  } catch (error) {
+    res.status(500).json({ error: "Unable to load student requests." });
+  }
+});
+
+app.patch(
+  "/api/company/requests/:requestId",
+  authenticate,
+  requireRole("company", "admin"),
+  async (req, res) => {
+    try {
+      const { requestId } = req.params;
+      const { status } = req.body || {};
+
+      if (!["accepted", "rejected"].includes(status)) {
+        res.status(400).json({ error: "Status must be accepted or rejected." });
+        return;
+      }
+
+      const filter =
+        req.user.role === "admin"
+          ? { _id: requestId }
+          : { _id: requestId, companyUserId: String(req.user.userId) };
+
+      const request = await JobRequest.findOne(filter);
+      if (!request) {
+        res.status(404).json({ error: "Request not found." });
+        return;
+      }
+
+      request.status = status;
+      await request.save();
+
+      res.json(request.toObject());
+    } catch (error) {
+      res.status(500).json({ error: "Unable to update request." });
+    }
+  }
+);
+
+app.get("/api/admin/overview", authenticate, requireRole("admin"), async (req, res) => {
+  try {
+    const [users, students, companyJobs, requests] = await Promise.all([
+      User.find().sort({ createdAt: -1 }).lean(),
+      Student.find().sort({ createdAt: -1 }).lean(),
+      Job.find().sort({ createdAt: -1 }).lean(),
+      JobRequest.find().sort({ createdAt: -1 }).lean()
+    ]);
+
+    res.json({ users, students, companyJobs, requests });
+  } catch (error) {
+    res.status(500).json({ error: "Unable to load admin overview." });
+  }
+});
+
 const clientBuildPath = path.join(__dirname, "..", "frontend", "dist");
 if (fs.existsSync(clientBuildPath)) {
   app.use(express.static(clientBuildPath));
@@ -491,12 +874,69 @@ if (fs.existsSync(clientBuildPath)) {
 const seedDatabase = async () => {
   const studentCount = await Student.countDocuments();
   const jobCount = await Job.countDocuments();
+  const adminUser = await User.findOne({ email: ADMIN_EMAIL.toLowerCase() }).lean();
 
   if (studentCount === 0) {
     await Student.insertMany(studentSeed);
   }
+  const existingCompanyUsers = await User.find({
+    role: "company",
+    email: { $in: demoCompanySeeds.map((company) => company.email) }
+  }).lean();
+  const existingCompanyEmails = new Set(existingCompanyUsers.map((company) => company.email));
+
+  if (existingCompanyEmails.size < demoCompanySeeds.length) {
+    const passwordHash = await bcrypt.hash(DEMO_COMPANY_PASSWORD, 10);
+    const missingCompanies = demoCompanySeeds
+      .filter((company) => !existingCompanyEmails.has(company.email))
+      .map((company) => ({
+        ...company,
+        passwordHash,
+        role: "company"
+      }));
+
+    if (missingCompanies.length) {
+      await User.insertMany(missingCompanies);
+    }
+  }
+
+  const companyUsers = await User.find({
+    role: "company",
+    companyName: { $in: demoCompanySeeds.map((company) => company.companyName) }
+  }).lean();
+  const companyIdByName = new Map(
+    companyUsers.map((company) => [company.companyName || company.name, String(company._id)])
+  );
+
   if (jobCount === 0) {
-    await Job.insertMany(jobSeed);
+    await Job.insertMany(
+      jobSeed.map((job) => ({
+        ...job,
+        companyUserId: companyIdByName.get(job.company) || ""
+      }))
+    );
+  } else {
+    await Promise.all(
+      jobSeed.map((job) =>
+        Job.updateMany(
+          {
+            company: job.company,
+            $or: [{ companyUserId: { $exists: false } }, { companyUserId: "" }]
+          },
+          { $set: { companyUserId: companyIdByName.get(job.company) || "" } }
+        )
+      )
+    );
+  }
+  if (!adminUser) {
+    const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, 10);
+    await User.create({
+      name: ADMIN_NAME,
+      email: ADMIN_EMAIL.toLowerCase(),
+      passwordHash,
+      role: "admin",
+      location: "System"
+    });
   }
 };
 
