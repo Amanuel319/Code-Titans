@@ -1,4 +1,4 @@
-# AI Career Navigator (React + Node)
+ # AI Career Navigator (React + Node)
 
 Campus-first job matching MVP that scores internships for students and explains the fit.
 
