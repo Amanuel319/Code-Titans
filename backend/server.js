@@ -1378,6 +1378,90 @@ app.get("/api/admin/overview", authenticate, requireRole("admin"), async (req, r
   }
 });
 
+app.delete("/api/admin/students/:studentId", authenticate, requireRole("admin"), async (req, res) => {
+  try {
+    const { studentId } = req.params;
+    const studentFilter = mongoose.Types.ObjectId.isValid(String(studentId || ""))
+      ? { $or: [{ _id: studentId }, { id: studentId }] }
+      : { id: studentId };
+
+    const student = await Student.findOne(studentFilter).lean();
+    if (!student) {
+      res.status(404).json({ error: "Student not found." });
+      return;
+    }
+
+    const linkedUserId = String(student.userId || "");
+    const cleanupTasks = [Student.deleteOne({ _id: student._id })];
+
+    if (linkedUserId) {
+      cleanupTasks.push(User.deleteOne({ _id: linkedUserId, role: "student" }));
+      cleanupTasks.push(JobRequest.deleteMany({ studentUserId: linkedUserId }));
+    }
+
+    await Promise.all(cleanupTasks);
+
+    res.json({
+      success: true,
+      deletedStudentId: String(student._id),
+      deletedUserId: linkedUserId
+    });
+  } catch (error) {
+    res.status(500).json({ error: "Unable to delete student." });
+  }
+});
+
+app.delete("/api/admin/companies/:companyId", authenticate, requireRole("admin"), async (req, res) => {
+  try {
+    const { companyId } = req.params;
+    const company = await User.findOne({ _id: companyId, role: "company" }).lean();
+
+    if (!company) {
+      res.status(404).json({ error: "Company not found." });
+      return;
+    }
+
+    const companyUserId = String(company._id);
+    const companyNames = Array.from(
+      new Set(
+        [company.companyName, company.name]
+          .map((value) => String(value || "").trim())
+          .filter(Boolean)
+      )
+    );
+    const jobFilter = companyNames.length
+      ? {
+          $or: [{ companyUserId }, { company: { $in: companyNames } }]
+        }
+      : { companyUserId };
+
+    const companyJobs = await Job.find(jobFilter).select("id").lean();
+    const jobIds = companyJobs.map((job) => job.id).filter(Boolean);
+    const requestFilters = [{ companyUserId }];
+
+    if (companyNames.length) {
+      requestFilters.push({ companyName: { $in: companyNames } });
+    }
+    if (jobIds.length) {
+      requestFilters.push({ jobId: { $in: jobIds } });
+    }
+
+    await Promise.all([
+      User.deleteOne({ _id: companyUserId, role: "company" }),
+      Job.deleteMany(jobFilter),
+      JobRequest.deleteMany({ $or: requestFilters })
+    ]);
+
+    res.json({
+      success: true,
+      deletedCompanyId: companyUserId,
+      deletedJobs: companyJobs.length
+    });
+  } catch (error) {
+    res.status(500).json({ error: "Unable to delete company." });
+  }
+});
+
 const clientBuildPath = path.join(__dirname, "..", "frontend", "dist");
 if (fs.existsSync(clientBuildPath)) {
   app.use(express.static(clientBuildPath));
@@ -1414,10 +1498,31 @@ const seedDatabase = async () => {
   }
 };
 
+let databaseReadyPromise = null;
+
+const connectDatabase = async () => {
+  if (mongoose.connection.readyState === 1) {
+    return;
+  }
+
+  if (!databaseReadyPromise) {
+    databaseReadyPromise = (async () => {
+      if (mongoose.connection.readyState === 0) {
+        await mongoose.connect(MONGO_URI);
+      }
+      await seedDatabase();
+    })().catch((error) => {
+      databaseReadyPromise = null;
+      throw error;
+    });
+  }
+
+  await databaseReadyPromise;
+};
+
 const startServer = async () => {
   try {
-    await mongoose.connect(MONGO_URI);
-    await seedDatabase();
+    await connectDatabase();
     app.listen(PORT, () => {
       console.log(`Career Navigator API running on http://localhost:${PORT}`);
     });
@@ -1427,4 +1532,12 @@ const startServer = async () => {
   }
 };
 
-startServer();
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = {
+  app,
+  connectDatabase,
+  startServer
+};

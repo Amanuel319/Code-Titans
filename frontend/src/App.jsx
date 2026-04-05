@@ -173,6 +173,9 @@ function App() {
     title: "",
     type: "pdf"
   });
+  const [isDarkMode, setIsDarkMode] = useState(
+    () => localStorage.getItem("careerNavigatorTheme") === "dark"
+  );
 
   const sidebarLinks = [
     { id: "dashboard-panel", label: "Dashboard" },
@@ -242,6 +245,11 @@ function App() {
       isMounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", isDarkMode);
+    localStorage.setItem("careerNavigatorTheme", isDarkMode ? "dark" : "light");
+  }, [isDarkMode]);
 
   useEffect(() => {
     if (!apiBase) return;
@@ -775,6 +783,91 @@ function App() {
     }
   };
 
+  const refreshAdminCollections = async () => {
+    const token = localStorage.getItem("careerNavigatorToken");
+    if (!token) {
+      throw new Error("Login required.");
+    }
+
+    const [studentsData, overviewResponse] = await Promise.all([
+      fetchJson(`${apiBase}/students`),
+      fetch(`${apiBase}/admin/overview`, {
+        headers: { Authorization: `Bearer ${token}` }
+      })
+    ]);
+
+    const overviewData = await parseJsonResponse(overviewResponse);
+    if (!overviewResponse.ok) {
+      throw new Error(overviewData?.error || "Unable to load admin overview.");
+    }
+
+    setStudents(studentsData || []);
+    setSelectedStudentId((currentId) => {
+      if (!studentsData?.length) return "";
+      return studentsData.some((student) => student.id === currentId)
+        ? currentId
+        : studentsData[0].id;
+    });
+    setAdminOverview(overviewData || null);
+  };
+
+  const deleteStudentAsAdmin = async (student) => {
+    if (!student?._id && !student?.id) return;
+
+    const confirmed = window.confirm(
+      `Delete ${student.name}? This will also remove the linked student account and requests.`
+    );
+    if (!confirmed) return;
+
+    try {
+      setAuthMessage("");
+      setAuthError("");
+      const token = localStorage.getItem("careerNavigatorToken");
+      const response = await fetch(`${apiBase}/admin/students/${student._id || student.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await parseJsonResponse(response);
+      if (!response.ok) {
+        throw new Error(data?.error || "Unable to delete student.");
+      }
+
+      await refreshAdminCollections();
+      setAuthMessage(`${student.name} deleted successfully.`);
+    } catch (err) {
+      setAuthError(err.message || "Unable to delete student.");
+    }
+  };
+
+  const deleteCompanyAsAdmin = async (company) => {
+    if (!company?._id) return;
+
+    const companyLabel = company.companyName || company.name || "this company";
+    const confirmed = window.confirm(
+      `Delete ${companyLabel}? This will also remove the company account, jobs, and requests.`
+    );
+    if (!confirmed) return;
+
+    try {
+      setAuthMessage("");
+      setAuthError("");
+      const token = localStorage.getItem("careerNavigatorToken");
+      const response = await fetch(`${apiBase}/admin/companies/${company._id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await parseJsonResponse(response);
+      if (!response.ok) {
+        throw new Error(data?.error || "Unable to delete company.");
+      }
+
+      await refreshAdminCollections();
+      setAuthMessage(`${companyLabel} deleted successfully.`);
+    } catch (err) {
+      setAuthError(err.message || "Unable to delete company.");
+    }
+  };
+
   const getInitials = (name) => {
     if (!name) return "U";
     const parts = name.trim().split(/\s+/);
@@ -894,12 +987,13 @@ function App() {
     "Show companies that match my skills",
     "Which registered companies fit my major?"
   ];
+  const toggleDarkMode = () => setIsDarkMode((prev) => !prev);
 
   return (
-    <div className="min-h-screen">
-      <div className={`mx-auto flex max-w-6xl flex-col gap-10 px-6 py-10 ${user ? "pt-24" : ""}`}>
+    <div className={`min-h-screen transition-colors duration-300 ${isDarkMode ? "dark" : ""}`}>
+      <div className={`app-shell ${user ? "pt-24" : ""}`}>
         {user && (
-          <header className="rounded-3xl border border-brand-100 bg-gradient-to-br from-brand-50 via-white to-brand-100 p-8 shadow-lg">
+          <header className="hero-panel">
             <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
               <div className="space-y-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.3em] text-brand-600">
@@ -918,7 +1012,7 @@ function App() {
             </div>
 
             <div className="mt-8 grid gap-4 sm:grid-cols-3">
-              <div className="rounded-2xl border border-white/70 bg-white/80 p-4 shadow-sm">
+              <div className="stat-card">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                   Active jobs
                 </p>
@@ -926,7 +1020,7 @@ function App() {
                   {stats.totalJobs}
                 </p>
         </div>
-              <div className="rounded-2xl border border-white/70 bg-white/80 p-4 shadow-sm">
+              <div className="stat-card">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                   Avg match score
                 </p>
@@ -934,7 +1028,7 @@ function App() {
                   {stats.averageScore}%
           </p>
         </div>
-              <div className="rounded-2xl border border-white/70 bg-white/80 p-4 shadow-sm">
+              <div className="stat-card">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                   Demo dataset
                 </p>
@@ -948,12 +1042,21 @@ function App() {
           <section className="space-y-6">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-slate-900">Login</h2>
-              <span className="rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
-                Student + Company + Admin
-              </span>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={toggleDarkMode}
+                  className="soft-btn text-xs"
+                >
+                  {isDarkMode ? "Light Mode" : "Dark Mode"}
+                </button>
+                <span className="rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
+                  Student + Company + Admin
+                </span>
+              </div>
             </div>
             {(authMessage || authError) && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="surface-note">
                 {authMessage && (
                   <p className="text-sm font-semibold text-emerald-600">
                     {authMessage}
@@ -967,7 +1070,7 @@ function App() {
               </div>
             )}
             <div className="grid gap-6 lg:grid-cols-3">
-            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="glass-card">
               <h3 className="text-base font-semibold text-slate-900">Student Login</h3>
               <p className="mt-1 text-sm text-slate-500">
                 Access your personalized job matches.
@@ -994,7 +1097,7 @@ function App() {
                         email: event.target.value
                       }))
                     }
-                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                    className="input-field"
                   />
                 </label>
                 <label className="flex flex-col gap-2 text-sm font-semibold text-slate-600">
@@ -1010,7 +1113,7 @@ function App() {
                           password: event.target.value
                         }))
                       }
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 pr-12 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                      className="input-field pr-12"
                     />
                     <button
                       type="button"
@@ -1021,7 +1124,7 @@ function App() {
                         }))
                       }
                       aria-label={passwordVisibility.studentLogin ? "Hide password" : "Show password"}
-                      className="absolute inset-y-0 right-3 text-slate-500 transition hover:text-brand-600"
+                      className="icon-btn absolute inset-y-0 right-3"
                     >
                       {passwordVisibility.studentLogin ? <EyeOffIcon /> : <EyeIcon />}
                     </button>
@@ -1029,14 +1132,14 @@ function App() {
                 </label>
         <button
                   type="submit"
-                  className="w-full rounded-full bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
+                  className="primary-btn w-full"
         >
                   Sign in as student
         </button>
               </form>
         </div>
 
-            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="glass-card">
               <h3 className="text-base font-semibold text-slate-900">Company Login</h3>
               <p className="mt-1 text-sm text-slate-500">
                 Review shortlisted candidates and internships.
@@ -1060,7 +1163,7 @@ function App() {
                         email: event.target.value
                       }))
                     }
-                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                    className="input-field"
                   />
                 </label>
                 <label className="flex flex-col gap-2 text-sm font-semibold text-slate-600">
@@ -1076,7 +1179,7 @@ function App() {
                           password: event.target.value
                         }))
                       }
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 pr-12 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                      className="input-field pr-12"
                     />
                     <button
                       type="button"
@@ -1087,7 +1190,7 @@ function App() {
                         }))
                       }
                       aria-label={passwordVisibility.companyLogin ? "Hide password" : "Show password"}
-                      className="absolute inset-y-0 right-3 text-slate-500 transition hover:text-brand-600"
+                      className="icon-btn absolute inset-y-0 right-3"
                     >
                       {passwordVisibility.companyLogin ? <EyeOffIcon /> : <EyeIcon />}
                     </button>
@@ -1095,14 +1198,14 @@ function App() {
                 </label>
                 <button
                   type="submit"
-                  className="w-full rounded-full bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
+                  className="dark-btn w-full"
                 >
                   Sign in as company
                 </button>
               </form>
             </div>
 
-            <div className="rounded-3xl border border-brand-100 bg-brand-50 p-6 shadow-sm">
+            <div className="glass-card-brand">
               <h3 className="text-base font-semibold text-slate-900">Admin Login</h3>
               <p className="mt-1 text-sm text-slate-500">
                 Access student uploads, company uploads, jobs, and requests.
@@ -1126,7 +1229,7 @@ function App() {
                         email: event.target.value
                       }))
                     }
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                    className="input-field"
                   />
                 </label>
                 <label className="flex flex-col gap-2 text-sm font-semibold text-slate-600">
@@ -1142,7 +1245,7 @@ function App() {
                           password: event.target.value
                         }))
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 pr-12 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                      className="input-field pr-12"
                     />
                     <button
                       type="button"
@@ -1153,7 +1256,7 @@ function App() {
                         }))
                       }
                       aria-label={passwordVisibility.adminLogin ? "Hide password" : "Show password"}
-                      className="absolute inset-y-0 right-3 text-slate-500 transition hover:text-brand-600"
+                      className="icon-btn absolute inset-y-0 right-3"
                     >
                       {passwordVisibility.adminLogin ? <EyeOffIcon /> : <EyeIcon />}
                     </button>
@@ -1161,7 +1264,7 @@ function App() {
                 </label>
                 <button
                   type="submit"
-                  className="w-full rounded-full bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
+                  className="primary-btn w-full"
                 >
                   Sign in as admin
                 </button>
@@ -1589,7 +1692,7 @@ function App() {
         )}
 
         {!user && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 text-center text-sm font-semibold text-slate-500">
+          <div className="surface-note text-center font-semibold">
             Login or register to access the dashboard.
           </div>
         )}
@@ -1598,7 +1701,7 @@ function App() {
           <>
         <section
           id="dashboard-panel"
-          className="order-2 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
+          className="glass-card order-2"
         >
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
@@ -1610,7 +1713,7 @@ function App() {
             {user ? (
               <button
                 onClick={handleLogout}
-                className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 transition hover:border-slate-300 hover:text-slate-800"
+                className="soft-btn text-xs"
               >
                 Logout
               </button>
@@ -1623,7 +1726,7 @@ function App() {
 
           {user ? (
             <div className="mt-6 grid gap-4 lg:grid-cols-3">
-              <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
+              <div className="glass-subcard">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                   Role
                 </p>
@@ -1635,7 +1738,7 @@ function App() {
                       : "Student"}
                 </p>
               </div>
-              <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
+              <div className="glass-subcard">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                   Next step
                 </p>
@@ -1647,7 +1750,7 @@ function App() {
                       : "Complete your profile skills"}
                 </p>
               </div>
-              <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
+              <div className="glass-subcard">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                   Status
                 </p>
@@ -1665,7 +1768,7 @@ function App() {
           {user?.role === "student" && (
             <div
               id="student-requests-panel"
-              className="mt-6 rounded-2xl border border-slate-100 bg-slate-50 p-4"
+              className="glass-subcard mt-6"
             >
               <h3 className="text-sm font-semibold text-slate-900">My Requests</h3>
               <div className="mt-4 space-y-3">
@@ -1709,7 +1812,7 @@ function App() {
               id="company-tools-panel"
               className="mt-6 grid gap-6 lg:grid-cols-2"
             >
-              <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
+              <div className="glass-subcard">
                 <h3 className="text-sm font-semibold text-slate-900">
                   Post a Job
                 </h3>
@@ -1724,7 +1827,7 @@ function App() {
                         title: event.target.value
                       }))
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                    className="input-field"
                   />
                   <input
                     type="text"
@@ -1736,7 +1839,7 @@ function App() {
                         location: event.target.value
                       }))
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                    className="input-field"
                   />
                   <input
                     type="text"
@@ -1748,7 +1851,7 @@ function App() {
                         type: event.target.value
                       }))
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                    className="input-field"
                   />
                   <input
                     type="date"
@@ -1759,7 +1862,7 @@ function App() {
                         deadline: event.target.value
                       }))
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                    className="input-field"
                   />
                   <input
                     type="text"
@@ -1771,7 +1874,7 @@ function App() {
                         majors: event.target.value
                       }))
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                    className="input-field"
                   />
                   <input
                     type="text"
@@ -1783,7 +1886,7 @@ function App() {
                         skills: event.target.value
                       }))
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                    className="input-field"
                   />
                   <textarea
                     placeholder="Job description"
@@ -1794,19 +1897,19 @@ function App() {
                         description: event.target.value
                       }))
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                    className="input-field"
                   />
                   <button
                     type="button"
                     onClick={postCompanyJob}
-                    className="w-full rounded-full bg-brand-600 px-4 py-2 text-sm font-semibold text-white"
+                    className="primary-btn w-full"
                   >
                     Post Job
                   </button>
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
+              <div className="glass-subcard">
                 <h3 className="text-sm font-semibold text-slate-900">
                   Posted Jobs
                 </h3>
@@ -1834,7 +1937,7 @@ function App() {
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4 lg:col-span-2">
+              <div className="glass-subcard lg:col-span-2">
                 <h3 className="text-sm font-semibold text-slate-900">
                   Student Requests
                 </h3>
@@ -1958,12 +2061,23 @@ function App() {
                           key={student._id || student.id}
                           className="rounded-xl border border-slate-200 p-3 text-sm"
                         >
-                          <p className="font-semibold text-slate-900">
-                            {student.name}
-                          </p>
-                          <p className="text-slate-500">
-                            {student.major} · {student.location}
-                          </p>
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <p className="font-semibold text-slate-900">
+                                {student.name}
+                              </p>
+                              <p className="text-slate-500">
+                                {student.major} · {student.location}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => deleteStudentAsAdmin(student)}
+                              className="rounded-full bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-100"
+                            >
+                              Delete Student
+                            </button>
+                          </div>
                           <div className="mt-2 flex flex-wrap gap-2">
                             {(student.selectedSkills?.length
                               ? student.selectedSkills
@@ -2028,12 +2142,23 @@ function App() {
                           key={company._id}
                           className="rounded-xl border border-slate-200 p-3 text-sm"
                         >
-                          <p className="font-semibold text-slate-900">
-                            {company.companyName || company.name}
-                          </p>
-                          <p className="text-slate-500">
-                            {company.email} · {company.location || "Unknown"}
-                          </p>
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <p className="font-semibold text-slate-900">
+                                {company.companyName || company.name}
+                              </p>
+                              <p className="text-slate-500">
+                                {company.email} · {company.location || "Unknown"}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => deleteCompanyAsAdmin(company)}
+                              className="rounded-full bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-100"
+                            >
+                              Delete Company
+                            </button>
+                          </div>
                           <div className="mt-2 flex flex-wrap gap-2 text-xs font-semibold text-brand-600">
                             {Object.entries(company.profileLinks || {})
                               .filter(([, value]) => value)
@@ -2156,9 +2281,11 @@ function App() {
             links={sidebarLinks}
             searchValue={searchQuery}
             onSearchChange={setSearchQuery}
+            isDarkMode={isDarkMode}
+            onToggleDarkMode={toggleDarkMode}
             onLogout={handleLogout}
           >
-            <div id="profile-panel" className="rounded-2xl border border-slate-200 bg-white p-4">
+            <div id="profile-panel" className="glass-subcard">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-4">
                     <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-brand-100 text-base font-semibold text-brand-700">
@@ -2187,7 +2314,7 @@ function App() {
                   </div>
                   <button
                     onClick={() => setIsEditingProfile((prev) => !prev)}
-                    className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600"
+                    className="soft-btn px-3 py-1 text-xs"
                   >
                     {isEditingProfile ? "Close" : "Edit"}
                   </button>
@@ -2796,7 +2923,7 @@ function App() {
               {filteredMatches.map((match) => (
                 <article
                   key={match.job.id}
-                  className="rounded-2xl border border-slate-100 bg-slate-50/60 p-5 transition hover:border-brand-200 hover:bg-white"
+                  className="rounded-2xl border border-slate-100 bg-slate-50/60 p-5 transition"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div>
@@ -3052,7 +3179,7 @@ function App() {
                         {assistantHighlights.map((company) => (
                           <article
                             key={company.companyUserId}
-                            className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-brand-200"
+                            className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition"
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div>
